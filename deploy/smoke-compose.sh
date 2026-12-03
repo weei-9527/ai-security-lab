@@ -92,3 +92,11 @@ test "$(sha256sum "$asl_smoke_root/backups/deployment.zip" | cut -d ' ' -f 1)" =
 export ASL_DATA_DIR="$asl_smoke_root/backups/restored"
 docker compose up -d --force-recreate --no-build --wait --wait-timeout 120
 check_https --existing --synthetic-run-id "$asl_run_id"
+
+if [ -n "${ASL_SUPPLY_AUDIT_DIR:-}" ]; then
+  asl_restored_web=$(docker compose ps -q web)
+  asl_restored_proxy=$(docker compose ps -q proxy)
+  bash deploy/audit-images.sh "$ASL_SUPPLY_AUDIT_DIR" \
+    "$(docker inspect --format '{{.Image}}' "$asl_restored_web")" \
+    "$(docker inspect --format '{{.Image}}' "$asl_restored_proxy")"
+fi
