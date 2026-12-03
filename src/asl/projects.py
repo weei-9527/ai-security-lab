@@ -10,7 +10,7 @@ import uuid
 from contextlib import closing, contextmanager
 from pathlib import Path
 
-from .capability import ID, build_contract, read_small, required_text
+from .capability import ID, MAX_BYTES, build_contract, read_small, required_text
 from .core import now
 
 SCHEMA_VERSION = 1
@@ -136,6 +136,19 @@ class ProjectStore:
             raise ValueError("项目不可访问或操作权限不足")
         return record
 
+    def list_for(self, actor):
+        with self.transaction() as db:
+            rows = db.execute(
+                """SELECT id, state, role FROM projects JOIN memberships ON memberships.project_id=projects.id
+                   WHERE memberships.actor=? ORDER BY id""", (actor,),
+            )
+            return [dict(row) for row in rows]
+
+    def role_for(self, project, actor):
+        with self.transaction() as db:
+            role = db.execute("SELECT role FROM memberships WHERE project_id=? AND actor=?", (project, actor)).fetchone()
+            return role[0] if role else None
+
     def _event(self, db, project, actor, action, detail):
         db.execute(
             "INSERT INTO events(project_id, actor, action, detail, recorded_at) VALUES (?,?,?,?,?)",
@@ -204,7 +217,7 @@ class ProjectStore:
             db.executemany("INSERT INTO cases VALUES (?,?,?,?)", rows)
             self._transition(db, project, actor, "IN_PROGRESS", "PLAN_FROZEN", {"cases": len(rows)})
 
-    def add_evidence(self, project, actor, case_id, *, path, source, observation):
+    def add_evidence(self, project, actor, case_id, *, path=None, content=None, source, observation):
         required_text(source, "原始记录来源")
         if observation not in OBSERVATIONS:
             raise ValueError("无效的观察状态")
@@ -213,9 +226,12 @@ class ProjectStore:
             self._state(record, "IN_PROGRESS")
             if not db.execute("SELECT 1 FROM cases WHERE project_id=? AND id=?", (project, case_id)).fetchone():
                 raise ValueError("用例不存在")
-            content = read_small(path)
-            if not content:
-                raise ValueError("原始记录不能为空")
+            if (path is None) == (content is None):
+                raise ValueError("须提供一个原始记录文件或字节内容")
+            if path is not None:
+                content = read_small(path)
+            if not isinstance(content, bytes) or not 0 < len(content) <= MAX_BYTES:
+                raise ValueError("原始记录不能为空或超过 2 MiB")
             evidence_id = "EV-" + uuid.uuid4().hex
             sha = hashlib.sha256(content).hexdigest()
             db.execute("INSERT INTO evidence VALUES (?,?,?,?,?,?,?,?,?)",

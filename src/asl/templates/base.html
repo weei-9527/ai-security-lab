@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}检测项目{% endblock %} · AI Security Lab</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='asl.css') }}">
+  {% block head %}{% endblock %}
+</head>
+<body>
+<a class="skip" href="#main">跳到主要内容</a>
+<header class="bar">
+  <div class="shell top">
+    <a class="brand" href="{{ url_for('project_list') }}">AI Security Lab</a>
+    {% if g.user %}
+    <div class="account">
+      <span>{{ g.user.username }}</span>
+      <form method="post" action="{{ url_for('logout') }}">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+        <button class="text-button" type="submit">退出</button>
+      </form>
+    </div>
+    {% endif %}
+  </div>
+</header>
+<main class="shell" id="main">
+  {% if message %}<p class="notice" role="alert">{{ message }}</p>{% endif %}
+  {% block content %}{% endblock %}
+</main>
+</body>
+</html>

@@ -1,0 +1,149 @@
+{% extends "base.html" %}
+{% block title %}{{ record.id }}{% endblock %}
+{% block head %}<script src="{{ url_for('static', filename='plan.js') }}" defer></script>{% endblock %}
+{% macro csrf() %}<input type="hidden" name="csrf" value="{{ csrf_token() }}">{% endmacro %}
+{% macro reason(label) %}<label>{{ label }}<textarea name="reason" rows="2" maxlength="4000" required></textarea></label>{% endmacro %}
+{% macro case_fields() %}
+  <fieldset class="fields case-fields">
+    <legend>检测用例</legend>
+    <label>用例编号<input name="case" maxlength="80" required></label>
+    <label>合同能力<select name="capability" required>
+      {% for item in record.contract['items'] %}<option>{{ item.capability_id }}</option>{% endfor %}
+    </select></label>
+    <label>用例步骤<input name="procedure" maxlength="4000" required></label>
+  </fieldset>
+{% endmacro %}
+{% block content %}
+<a class="back" href="{{ url_for('project_list') }}">返回项目列表</a>
+<div class="page-head">
+  <div><h1>{{ record.id }}</h1><span class="status">{{ states[record.state] }}</span></div>
+  <a class="button secondary" href="{{ url_for('download_report', project=record.id) }}">下载 Word 草稿</a>
+</div>
+<div class="project-grid">
+<div class="project-content">
+<section class="panel">
+  <h2>委托和样品</h2>
+  <dl class="facts">
+    <div><dt>委托方</dt><dd>{{ record.contract.client }}</dd></div>
+    <div><dt>样品</dt><dd>{{ record.contract.sample }} · {{ record.contract.sample_version }}</dd></div>
+    <div><dt>授权引用</dt><dd>{{ record.contract.authorization_reference }}</dd></div>
+    <div><dt>人员角色</dt><dd>{{ roles[role] }}</dd></div>
+  </dl>
+  <h3>合同能力</h3>
+  {% for item in record.contract['items'] %}
+    <div class="capability">
+      <strong>{{ item.capability_id }}</strong>
+      {% if item.capability_snapshot %}
+        <p>{{ item.capability_snapshot.standard }} {{ item.capability_snapshot.clause }} · {{ item.capability_snapshot.method_id }} {{ item.capability_snapshot.method_version }}</p>
+      {% endif %}
+      {% if item.blockers %}
+        <ul class="blockers">
+        {% for blocker in item.blockers %}<li>{{ contract_blockers[blocker] }}</li>{% endfor %}
+        </ul>
+      {% endif %}
+    </div>
+  {% endfor %}
+  {% if role == "reviewer" and record.state == "REQUESTED" and record.contract.status != 'BLOCKED' %}
+  <form method="post" action="{{ url_for('update_project', project=record.id, operation='contract-review') }}">
+    {{ csrf() }}{{ reason("合同评审意见") }}
+    <button type="submit">完成合同评审</button>
+  </form>
+  {% endif %}
+</section>
+
+{% if role == "analyst" and record.state == "CONTRACT_REVIEWED" %}
+<section class="panel">
+  <h2>检测计划</h2>
+  <form method="post" action="{{ url_for('update_project', project=record.id, operation='plan') }}">
+    {{ csrf() }}
+    <div id="plan-cases">{{ case_fields() }}</div>
+    <template id="case-template">{{ case_fields() }}</template>
+    <div class="actions"><button id="add-case" class="secondary" type="button">增加用例</button>
+    <button type="submit">冻结计划</button></div>
+  </form>
+</section>
+{% endif %}
+
+{% if record.cases %}
+<section class="panel">
+  <h2>原始记录及逐题判定</h2>
+  {% for case in record.cases %}
+  <article class="case">
+    <h3>{{ case.id }} <small>{{ case.capability_id }}</small></h3>
+    <p>{{ case.procedure }}</p>
+    {% if case.id in latest %}
+      {% set decision=latest[case.id] %}
+      <p><strong>{{ results[decision.verdict] }}</strong> · 第 {{ decision.revision }} 版</p>
+      <p>{{ decision.rationale }} <small>{{ decision.evidence_id }}</small></p>
+    {% else %}<p>待判定</p>{% endif %}
+    <ul class="file-list">
+    {% for entry in record.evidence | selectattr('case_id', 'equalto', case.id) %}
+      <li><a href="{{ url_for('download_evidence', project=record.id, case=case.id, evidence_id=entry.id) }}">{{ entry.source }}</a>
+      <span>{{ observations[entry.observation] }}</span><small>{{ entry.id }}</small></li>
+    {% endfor %}
+    </ul>
+    {% if role == "analyst" and record.state == "IN_PROGRESS" %}
+      <details><summary>上传原始记录</summary>
+        <form enctype="multipart/form-data" method="post" action="{{ url_for('update_project', project=record.id, operation='evidence') }}">
+          {{ csrf() }}<input type="hidden" name="case" value="{{ case.id }}">
+          <label>原始记录文件，最多 2 MiB<input type="file" name="record" required></label>
+          <label>来源引用<input name="source" maxlength="4000" required></label>
+          <label>执行状态<select name="observation">
+            {% for state in execution_states %}<option value="{{ state }}">{{ observations[state] }}</option>{% endfor %}
+          </select></label>
+          <button type="submit">归档记录</button>
+        </form>
+      </details>
+      {% set evidence = record.evidence | selectattr('case_id', 'equalto', case.id) | list %}
+      {% if evidence %}
+      <details><summary>保存人工判定</summary>
+        <form method="post" action="{{ url_for('update_project', project=record.id, operation='decision') }}">
+          {{ csrf() }}<input type="hidden" name="case" value="{{ case.id }}">
+          <label>原始记录<select name="evidence_id" required>
+            {% for entry in evidence %}<option value="{{ entry.id }}">{{ entry.source }} · {{ observations[entry.observation] }}</option>{% endfor %}
+          </select></label>
+          <label>判定结果<select name="verdict">
+            {% for verdict in verdicts %}<option value="{{ verdict }}">{{ results[verdict] }}</option>{% endfor %}
+          </select></label>
+          {{ reason("判定理由") }}<button type="submit">保存新判定版本</button>
+        </form>
+      </details>
+      {% endif %}
+    {% endif %}
+  </article>
+  {% endfor %}
+</section>
+{% endif %}
+</div>
+
+<aside class="project-side">
+<section class="panel">
+  <h2>复核和批准</h2>
+  {% if role == "reviewer" and record.state in ("IN_PROGRESS", "REVIEWED") %}
+    <form method="post" action="{{ url_for('update_project', project=record.id, operation='review') }}">
+      {{ csrf() }}{{ reason("技术复核意见") }}
+      <div class="actions">
+        {% if record.state == "IN_PROGRESS" %}<button name="decision" value="accept" type="submit">接受复核</button>{% endif %}
+        <button class="secondary" name="decision" value="return" type="submit">退回补正</button>
+      </div>
+    </form>
+  {% elif role == "approver" and record.state == "REVIEWED" %}
+    <form method="post" action="{{ url_for('update_project', project=record.id, operation='approve') }}">
+      {{ csrf() }}{{ reason("项目记录批准意见") }}<button type="submit">批准项目记录</button>
+    </form>
+  {% else %}
+    <p>{{ states[record.state] }}</p>
+  {% endif %}
+</section>
+<section class="panel">
+  <h2>操作记录</h2>
+  <ol class="events">
+    {% for event in record.events | reverse %}
+      <li><strong>{{ events[event.action] }}</strong><small>{{ event.actor }} · {{ event.recorded_at }}</small>
+        {% if event.detail.rationale %}<p>{{ event.detail.rationale }}</p>{% endif %}</li>
+    {% endfor %}
+  </ol>
+</section>
+</aside>
+</div>
+{% endblock %}

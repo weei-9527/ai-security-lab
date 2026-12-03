@@ -119,3 +119,7 @@ asl model-run workspace/sample.json --endpoint http://127.0.0.1:8000/v1/chat/com
 ### SQLite 项目记录
 
 可信本地管理员可通过 `asl project` 管理委托、人工原始记录、逐题判定、复核和批准，并导出 Word 草稿或验证备份。操作及身份边界见 [项目级检测记录](docs/PROJECT-RECORDS.md)。
+
+### 中文项目 Web
+
+Web 端支持私有账号、按项目授权及人工检测流程。回环演练、账号设置和部署边界见 [中文检测项目 Web](docs/PROJECT-WEB.md)。
