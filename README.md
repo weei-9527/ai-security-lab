@@ -83,6 +83,7 @@ asl contract --registry examples/capabilities.demo.yaml \
 输出固定能力库版本与 SHA-256、检测方法版本、样品版本及阻塞原因。
 未确认/验证的方法与未声明的能力范围会阻塞受理准备；即使全部声明齐全，
 仍只生成 REVIEW_REQUIRED，必须由机构完成真实合同评审。本模块不会授权主动检测。
+GB/T 45654-2025 项目还须核验受控来源、条款映射和标准副本摘要。见 [受控标准与检测方法记录](docs/CONTROLLED-METHOD-RECORDS.md)。
 
 ### 模型输出安全参考指标与本地 HTTP 靶场
 

@@ -34,6 +34,7 @@ def main(argv=None):
     for field in ('project','client','sample','version','authorization','operator'):
         contract.add_argument('--'+field,required=True)
     contract.add_argument('--capability',action='append',required=True)
+    contract.add_argument('--standard-copy', action='append', nargs=2, metavar=('SOURCE_ID', 'FILE'), default=[])
     contract.add_argument('--out',type=Path,required=True)
     sampling=sub.add_parser('sample')
     sampling.add_argument('dataset',type=Path); sampling.add_argument('--profile',choices=PROFILES,required=True)
@@ -70,9 +71,12 @@ def main(argv=None):
                 for item in data['capabilities']:
                     print(f"{item['id']} | {item['parameter']} | {item['method_status']} | {item['scope_status']}")
         elif a.command=='contract':
+            standard_copies = {source: Path(path) for source, path in a.standard_copy}
+            if len(standard_copies) != len(a.standard_copy):
+                raise ValueError('受控标准来源重复指定')
             print(prepare_contract(a.registry,a.out,project=a.project,client=a.client,
                 sample=a.sample,sample_version=a.version,authorization=a.authorization,
-                operator=a.operator,requested=a.capability))
+                operator=a.operator,requested=a.capability,standard_copies=standard_copies))
         elif a.command=='sample':
             print(sample_dataset(a.dataset,a.out,profile=a.profile,seed=a.seed,count=a.count))
         elif a.command=='score':
