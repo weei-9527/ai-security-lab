@@ -104,8 +104,13 @@ def verify(root: Path):
         if manifest_path.is_symlink() or not manifest_path.is_file():
             return False
         manifest = read_json(manifest_path)
-        return (manifest.get('schema_version') == 1 and manifest.get('mode') == 'DEMO'
-                and set(manifest['files']) == {'plan.json','pack.json','environment.json','results.json','observations.json'}
+        expected = {'plan.json','pack.json','environment.json','results.json','observations.json'}
+        mode = (manifest.get('schema_version'), manifest.get('mode'))
+        if mode == (2, 'IMPORT'):
+            expected.add('raw-output.bin')
+        elif mode != (1, 'DEMO'):
+            return False
+        return (set(manifest['files']) == expected
                 and manifest['files'] == _members(root))
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return False
