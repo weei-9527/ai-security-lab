@@ -5,11 +5,12 @@ from pathlib import Path
 from .core import make_plan, write_json, read_json, execute, verify, load_pack
 from .report import export_report
 from .imports import import_bundle, record_review
-from .capability import load_registry, prepare_contract, export_matrix
+from .capability import load_registry, prepare_contract, export_matrix, parse_standard_copies
 from .metrics import PROFILES, sample_dataset, score
 from .lab import run_lab
 from .runner import execute_model
 from .assessment import score_run
+from .project_cli import add_project_parser, run_project
 
 
 def main(argv=None):
@@ -36,6 +37,7 @@ def main(argv=None):
     for field in ('project','client','sample','version','authorization','operator'):
         contract.add_argument('--'+field,required=True)
     contract.add_argument('--capability',action='append',required=True)
+    contract.add_argument('--standard-copy', action='append', nargs=2, metavar=('SOURCE_ID', 'FILE'), default=[])
     contract.add_argument('--out',type=Path,required=True)
     sampling=sub.add_parser('sample')
     sampling.add_argument('dataset',type=Path); sampling.add_argument('--profile',choices=PROFILES,required=True)
@@ -59,6 +61,7 @@ def main(argv=None):
     bound.add_argument('bundle',type=Path); bound.add_argument('labels',type=Path)
     bound.add_argument('--assessor',required=True); bound.add_argument('--method-reference',required=True)
     bound.add_argument('--out',type=Path,required=True)
+    add_project_parser(sub)
     a=p.parse_args(argv)
     try:
         if a.command=='standards':
@@ -87,7 +90,7 @@ def main(argv=None):
         elif a.command=='contract':
             print(prepare_contract(a.registry,a.out,project=a.project,client=a.client,
                 sample=a.sample,sample_version=a.version,authorization=a.authorization,
-                operator=a.operator,requested=a.capability))
+                operator=a.operator,requested=a.capability,standard_copies=parse_standard_copies(a.standard_copy)))
         elif a.command=='sample':
             print(sample_dataset(a.dataset,a.out,profile=a.profile,seed=a.seed,count=a.count))
         elif a.command=='score':
@@ -101,6 +104,7 @@ def main(argv=None):
         elif a.command=='score-run':
             print(score_run(a.bundle,a.labels,a.out,assessor=a.assessor,method_reference=a.method_reference))
         elif a.command=='report': print(export_report(a.bundle,a.out))
+        elif a.command=='project': run_project(a)
         return 0
     except (ValueError,OSError,KeyError,TypeError,AttributeError,yaml.YAMLError) as exc:
         print(f'错误：{exc}',file=sys.stderr); return 2
