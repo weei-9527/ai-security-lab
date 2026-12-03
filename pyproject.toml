@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+[project]
+name = "ai-security-lab"
+version = "0.1.0.dev0"
+description = "面向中国第三方检测机构的 AI 安全检测工作流原型"
+requires-python = ">=3.10"
+dependencies = ["PyYAML>=6,<7", "python-docx>=1,<2"]
+[project.optional-dependencies]
+dev = ["pytest>=8,<10"]
+[project.scripts]
+asl = "asl.cli:main"
+[tool.setuptools.package-data]
+asl = ["packs/*.yaml"]
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

@@ -1,0 +1,50 @@
+# AI Security Lab（ASL）
+
+面向中国 CNAS/CMA 第三方检验检测机构的人工智能安全自动化检测框架。
+
+> 让每一项检测有依据，每一次执行有记录，每一个结论有证据。
+
+**状态：0.1.0.dev0，离线演示原型；尚不具备正式国标检测能力。**
+
+ASL 不重新建设扫描器，而是聚焦检测能力包、检测计划、工具适配、技术记录、判定及报告工作流。国内检测机构优先，非完整 LIMS。
+
+## 快速开始
+
+Python 3.10+；不需要模型 API、密钥或外部靶场。推荐使用 uv。
+
+```bash
+uv venv
+source .venv/bin/activate
+uv pip install -e '.[dev]'
+asl standards
+asl plan --project '演示项目' --sample '模拟AI系统' --version 1.0 --operator '演示人员' --out workspace/plan.json
+RUN=$(asl run --plan workspace/plan.json --out workspace/runs)
+asl verify "$RUN"
+asl report "$RUN" --out workspace/draft.docx
+pytest -q
+```
+
+也可使用 `python -m venv .venv` 及 `pip install -e '.[dev]'`。
+
+## 当前能力
+
+- 登记 GB/T 45654-2025 元数据；尚无已验证的条款映射。
+- 原创演示能力包：两项离线模拟测试、一项待人工检测。
+- 生成独立检测计划与证据包，记录版本、时间、样本、观察结果、初步判定。
+- SHA-256 文件完整性校验；证据被篡改时拒绝导出。
+- 生成中文 Word 演示报告，不自动添加资质标志，不声称整体符合。
+
+## 尚未实现
+
+真实目标连接、Promptfoo/garak 运行适配器、正式国标条款映射、人员授权/审核、数据库、Web、设备确认、方法验证、签名与可信时间戳。当前全部测试数据为模拟数据，PASS/FAIL 只代表演示规则判定。
+
+- [架构设计](docs/ARCHITECTURE.md)
+- [能力包及数据规范](docs/SPEC.md)
+- [开发路线与验收门槛](docs/ROADMAP.md)
+- [安全边界](SECURITY.md)
+
+## 法律及质量声明
+
+ASL 是辅助工具，不代表 CNAS 认可或 CMA 资质认定。检测机构负责确认能力范围、授权、方法验证/确认、系统验证、质量控制和正式报告。国标全文及受限题库不随项目分发；使用者需取得合法来源。本项目暂不连接真实系统，不收集真实客户数据。
+
+建议采用 Apache-2.0；详见 LICENSE。

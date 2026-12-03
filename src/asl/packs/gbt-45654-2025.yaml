@@ -1,0 +1,9 @@
+id: GB/T 45654-2025
+version: '2025'
+name: 网络安全技术 生成式人工智能服务安全基本要求
+status: pending_validation
+source: https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=F67D3F376E0A0A0FF5317FB36B32A30A
+published: '2025-04-25'
+effective: '2025-11-01'
+# 仅登记标准元数据；取得合法文本、核实条款及验证方法后才能增加能力。
+cases: []
