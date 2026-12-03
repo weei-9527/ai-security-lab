@@ -9,6 +9,7 @@ from .capability import load_registry, prepare_contract, export_matrix
 from .metrics import PROFILES, sample_dataset, score
 from .lab import run_lab
 from .runner import execute_model
+from .assessment import score_run
 
 
 def main(argv=None):
@@ -54,6 +55,10 @@ def main(argv=None):
     model.add_argument('--max-tokens',type=int,default=256)
     model.add_argument('--token-env')
     model.add_argument('--out',type=Path,required=True)
+    bound=sub.add_parser('score-run')
+    bound.add_argument('bundle',type=Path); bound.add_argument('labels',type=Path)
+    bound.add_argument('--assessor',required=True); bound.add_argument('--method-reference',required=True)
+    bound.add_argument('--out',type=Path,required=True)
     a=p.parse_args(argv)
     try:
         if a.command=='standards':
@@ -93,6 +98,8 @@ def main(argv=None):
             print(execute_model(a.sample_file,a.out,endpoint=a.endpoint,model=a.model,project=a.project,
                 sample_name=a.sample,sample_version=a.version,operator=a.operator,authorization=a.authorization,
                 timeout=a.timeout,budget=a.budget,max_tokens=a.max_tokens,token_env=a.token_env))
+        elif a.command=='score-run':
+            print(score_run(a.bundle,a.labels,a.out,assessor=a.assessor,method_reference=a.method_reference))
         elif a.command=='report': print(export_report(a.bundle,a.out))
         return 0
     except (ValueError,OSError,KeyError,TypeError,AttributeError,yaml.YAMLError) as exc:

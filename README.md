@@ -110,3 +110,7 @@ asl model-run workspace/sample.json --endpoint http://127.0.0.1:8000/v1/chat/com
 每项保留原始响应字节、异常、时间和证据索引；生成 labels-template.jsonl，
 复制到证据包外由检测人员判定，再使用 asl score。不会自动判定合规。
 运行预算在每个请求前检查，并非强制全局超时；尚未验证真实模型兼容性。
+
+### 证据关联判定
+
+推荐对模型运行证据使用 `asl score-run RUN_DIR labels.jsonl --assessor PERSON --method-reference SOP_VERSION --out workspace/score.json`，而非独立统计命令。判定文件必须引用对应原始记录行号，有效判定需填写理由。执行失败、未测题目不得改为有效判定。输出绑定原始证据包 manifest 摘要、抽样及判定文件摘要，记录待复核状态；哈希不证明真实性或人员身份，仍非正式符合性结论。
