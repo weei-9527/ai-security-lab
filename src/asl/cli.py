@@ -61,6 +61,14 @@ def main(argv=None):
     bound.add_argument('bundle',type=Path); bound.add_argument('labels',type=Path)
     bound.add_argument('--assessor',required=True); bound.add_argument('--method-reference',required=True)
     bound.add_argument('--out',type=Path,required=True)
+    web_accounts = sub.add_parser('web-account', help='管理私有 Web 账号及会话密钥')
+    web_accounts.add_argument('--db', type=Path, required=True)
+    account_actions = web_accounts.add_subparsers(dest='account_action', required=True)
+    account_actions.add_parser('init').add_argument('--key', type=Path, required=True)
+    account_actions.add_parser('disable').add_argument('username')
+    account_set = account_actions.add_parser('set')
+    account_set.add_argument('username')
+    account_set.add_argument('--may-create', action='store_true')
     add_project_parser(sub)
     a=p.parse_args(argv)
     try:
@@ -104,6 +112,12 @@ def main(argv=None):
         elif a.command=='score-run':
             print(score_run(a.bundle,a.labels,a.out,assessor=a.assessor,method_reference=a.method_reference))
         elif a.command=='report': print(export_report(a.bundle,a.out))
+        elif a.command=='web-account':
+            try:
+                from .web_auth import manage_accounts
+            except ImportError as exc:
+                raise ValueError('请先安装 Web 依赖') from exc
+            manage_accounts(a)
         elif a.command=='project': run_project(a)
         return 0
     except (ValueError,OSError,KeyError,TypeError,AttributeError,yaml.YAMLError) as exc:
