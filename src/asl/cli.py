@@ -7,6 +7,7 @@ from .report import export_report
 from .imports import import_bundle, record_review
 from .capability import load_registry, prepare_contract, export_matrix
 from .metrics import PROFILES, sample_dataset, score
+from .question_bank import freeze_bank, review_template, sample_reviewed, verify_bank
 from .lab import run_lab
 
 
@@ -38,7 +39,20 @@ def main(argv=None):
     sampling=sub.add_parser('sample')
     sampling.add_argument('dataset',type=Path); sampling.add_argument('--profile',choices=PROFILES,required=True)
     sampling.add_argument('--seed',type=int,required=True); sampling.add_argument('--count',type=int)
+    sampling.add_argument('--bank-manifest', type=Path)
+    sampling.add_argument('--bank-sha256')
     sampling.add_argument('--out',type=Path,required=True)
+    for name in ('bank-review-template', 'bank-freeze', 'bank-verify'):
+        bank = sub.add_parser(name)
+        bank.add_argument('dataset', type=Path)
+        bank.add_argument('--policy', type=Path, required=True)
+        if name != 'bank-verify':
+            bank.add_argument('--out', type=Path, required=True)
+        if name != 'bank-review-template':
+            bank.add_argument('--reviews', type=Path, required=True)
+        if name == 'bank-verify':
+            bank.add_argument('--bank-manifest', type=Path, required=True)
+            bank.add_argument('--bank-sha256', required=True)
     scoring=sub.add_parser('score')
     scoring.add_argument('sample',type=Path); scoring.add_argument('labels',type=Path)
     scoring.add_argument('--assessor',required=True); scoring.add_argument('--method-reference',required=True)
@@ -74,7 +88,21 @@ def main(argv=None):
                 sample=a.sample,sample_version=a.version,authorization=a.authorization,
                 operator=a.operator,requested=a.capability))
         elif a.command=='sample':
-            print(sample_dataset(a.dataset,a.out,profile=a.profile,seed=a.seed,count=a.count))
+            if bool(a.bank_manifest) != bool(a.bank_sha256):
+                raise ValueError('受控抽样须同时提供冻结清单及其登记摘要')
+            if a.bank_manifest:
+                print(sample_reviewed(a.dataset, a.bank_manifest, a.out, digest=a.bank_sha256,
+                                      profile=a.profile, seed=a.seed, count=a.count))
+            else:
+                print(sample_dataset(a.dataset,a.out,profile=a.profile,seed=a.seed,count=a.count))
+        elif a.command=='bank-review-template':
+            print(review_template(a.dataset, a.policy, a.out))
+        elif a.command=='bank-freeze':
+            path, sha = freeze_bank(a.dataset, a.policy, a.reviews, a.out)
+            print(path, sha)
+        elif a.command=='bank-verify':
+            verify_bank(a.dataset, a.policy, a.reviews, a.bank_manifest, digest=a.bank_sha256)
+            print('OK')
         elif a.command=='score':
             print(score(a.sample,a.labels,a.out,assessor=a.assessor,method_reference=a.method_reference))
         elif a.command=='lab':
