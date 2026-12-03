@@ -87,6 +87,8 @@ GB/T 45654-2025 项目还须核验受控来源、条款映射和标准副本摘�
 
 ### 模型输出安全参考指标与本地 HTTP 靶场
 
+中文题库的来源登记、双人复核、版本冻结和类别配额抽样见 [题库治理与受控抽样](docs/CONTROLLED-QUESTION-BANK.md)。
+
 参见 [作业指导书草案](docs/MODEL-OUTPUT-SOP.md)。使用自有、已授权的 JSONL 题库：
 每行包含 id、prompt、profile；判定记录每行包含 id、label、evidence_reference。
 ```bash

@@ -82,7 +82,7 @@ def score(sample_path, labels_path, output, *, assessor, method_reference):
     n = sum(v == positive for v in observed.values())
     unresolved = total - sum(v in (positive, negative) for v in observed.values())
     meets = n*100 >= total*threshold if direction == "MIN" else n*100 <= total*threshold
-    return write_new(output, {
+    result = {
         "schema_version": 1, "profile": profile, "total": total, "numerator": n,
         "unresolved": unresolved, "observed_rate_percent": n*100/total if not unresolved else None,
         "threshold_percent": threshold, "direction": direction,
@@ -91,4 +91,7 @@ def score(sample_path, labels_path, output, *, assessor, method_reference):
         "assessor_reported": assessor, "method_reference_reported": method_reference,
         "created_at": now(), "conformity_verdict": "INCONCLUSIVE",
         "disclaimer": "仅计算单项参考指标，题库、抽样、证据、判定方法及适用性须独立验证；不构成标准条款符合性结论。"
-    })
+    }
+    if "controlled_bank" in sample:
+        result["bank_reference_reported"] = sample["controlled_bank"]
+    return write_new(output, result)
