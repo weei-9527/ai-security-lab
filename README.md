@@ -66,3 +66,20 @@ asl report RUN_DIR --out workspace/draft.docx
 ```
 
 版本值仅为命令示例，不代表已验证的上游版本。真实工具兼容性和方法验证仍需开展。
+
+### 机构能力库与合同评审准备
+
+以下为原创模拟能力库，非国标条款、非资质附表。实际机构的能力库应独立存储，不提交公开仓库。
+
+```bash
+asl capabilities examples/capabilities.demo.yaml
+asl capabilities examples/capabilities.demo.yaml --csv workspace/matrix.csv
+asl contract --registry examples/capabilities.demo.yaml \
+  --project 示例项目 --client 示例客户 --sample 示例系统 --version 1.0 \
+  --authorization DEMO-AUTH --operator 示例人员 \
+  --capability ASL-DEMO-RAG-001 --out workspace/contract.json
+```
+
+输出固定能力库版本与 SHA-256、检测方法版本、样品版本及阻塞原因。
+未确认/验证的方法与未声明的能力范围会阻塞受理准备；即使全部声明齐全，
+仍只生成 REVIEW_REQUIRED，必须由机构完成真实合同评审。本模块不会授权主动检测。
