@@ -7,6 +7,7 @@ import json
 import os
 import secrets
 import sqlite3
+import tempfile
 from datetime import timedelta
 from io import BytesIO
 from pathlib import Path
@@ -18,18 +19,21 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from .capability import MAX_BYTES, load_registry, read_small
 from .project_report import RESULTS, STATES, render_project
 from .projects import DECISIONS, OBSERVATIONS, ProjectStore
+from .run_archive import MAX_ARCHIVE_BYTES
 from .web_auth import SESSION_SECONDS, WINDOW_SECONDS, AuthStore
 
 ROLES = {"analyst": "检测人员", "reviewer": "复核人员", "approver": "批准人员"}
 ACTIONS = {
     "contract-review": "reviewer", "plan": "analyst", "evidence": "analyst",
     "decision": "analyst", "review": "reviewer", "approve": "approver",
+    "execution-evidence": "analyst",
 }
-RECORD_STATES = {"OBSERVED": "已观察", "NOT_TESTED": "未测", "ERROR": "执行异常"}
+RECORD_STATES = {"OBSERVED": "已观察", "NOT_TESTED": "未测", "ERROR": "执行异常", "UNKNOWN": "未知"}
 EVENTS = {
     "REQUEST_CREATED": "登记委托", "CONTRACT_REVIEWED": "合同评审", "PLAN_FROZEN": "冻结检测计划",
     "EVIDENCE_ADDED": "纳入原始记录", "DECISION_RECORDED": "保存逐题判定",
     "REVIEW_RETURNED": "退回技术复核", "REVIEW_ACCEPTED": "完成技术复核", "RECORD_APPROVED": "批准项目记录",
+    "EXECUTION_EVIDENCE_LINKED": "关联执行原件",
 }
 CONTRACT_BLOCKERS = {
     "CAPABILITY_NOT_REGISTERED": "能力未登记", "METHOD_NOT_READY": "方法未就绪",
@@ -120,14 +124,17 @@ def create_app(config=None):
             abort(403)
         if request.endpoint == "health":
             return None
-        if request.method == "POST":
-            expected, supplied = session.get("csrf"), request.form.get("csrf", "")
-            if not expected or not supplied.isascii() or not hmac.compare_digest(expected, supplied):
-                abort(400, "表单会话已失效，请刷新后再试。")
         g.user = accounts.person(session.get("token"))
         if g.user is None and request.endpoint not in (None, "login", "static"):
             session.clear()
             return redirect(url_for("login"), code=303)
+        if request.method == "POST":
+            if request.endpoint == "update_project" and request.view_args.get("operation") == "execution-evidence":
+                project_access(request.view_args["project"], ACTIONS["execution-evidence"])
+                request.max_content_length = MAX_ARCHIVE_BYTES + 64 * 1024
+            expected, supplied = session.get("csrf"), request.form.get("csrf", "")
+            if not expected or not supplied.isascii() or not hmac.compare_digest(expected, supplied):
+                abort(400, "表单会话已失效，请刷新后再试。")
 
     @app.after_request
     def restrict_browser(response):
@@ -267,6 +274,12 @@ def create_app(config=None):
             elif operation == "decision":
                 projects.decide(project, actor, form.get("case"), evidence_id=form.get("evidence_id"),
                                 verdict=form.get("verdict"), rationale=reason)
+            elif operation == "execution-evidence":
+                uploaded = request.files.get("bundle")
+                if not uploaded:
+                    raise ValueError("请选择执行原件 ZIP")
+                projects.attach_run(project, actor, [(form.get("case"), form.get("observation_id"))],
+                                    upload=uploaded.stream)
             elif operation == "review":
                 if form.get("decision") not in ("accept", "return"):
                     raise ValueError("请选择通过或退回")
@@ -287,11 +300,26 @@ def create_app(config=None):
         return send_file(BytesIO(raw), mimetype="application/octet-stream", as_attachment=True,
                          download_name=evidence_id + ".bin")
 
+    @app.get("/projects/<project>/runs/<run_id>")
+    def download_run(project, run_id):
+        project_access(project)
+        stream = tempfile.SpooledTemporaryFile(max_size=1024 * 1024)
+        try:
+            projects.export_run(project, g.user["username"], run_id, stream)
+            stream.seek(0)
+            return send_file(stream, mimetype="application/zip", as_attachment=True, download_name=run_id + ".zip")
+        except ValueError:
+            stream.close()
+            abort(404)
+        except BaseException:
+            stream.close()
+            raise
+
     @app.get("/projects/<project>/report")
     def download_report(project):
         project_access(project)
         try:
-            record = projects.snapshot(project, g.user["username"])
+            record = projects.snapshot(project, g.user["username"], verify_runs=True)
             report = render_project(record, app.config["REPORT_PROFILE"])
         except ValueError:
             abort(503)

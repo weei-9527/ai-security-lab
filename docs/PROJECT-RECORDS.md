@@ -50,7 +50,23 @@ asl project --db workspace/projects.sqlite approve P001 --actor approver01 \
   --reason '同意内部有限范围使用'
 ```
 
-最多 2 MiB 的单件原始记录按原字节纳入项目。执行异常和未测证据保留各自的状态，不能支撑符合或不符合的判定。复核接受要求每个计划用例都有可核对证据和人工判定。批准前复核人员可用 `--decision return` 退回，原判定和复核历史仍可查看。批准针对复核过的判定版本集合，报告始终标示草稿。项目功能当前通过人工登记原始记录接入执行结果，模型运行清单与项目计划的自动绑定尚待集成。
+最多 2 MiB 的单件原始记录按原字节纳入项目。执行异常和未测证据保留各自的状态，不能支撑符合或不符合的判定。复核接受要求每个计划用例都有可核对证据和人工判定。批准前复核人员可用 `--decision return` 退回，原判定和复核历史仍可查看。批准针对复核过的判定版本集合，报告始终标示草稿。
+
+## 关联已完成的执行原件
+
+已有本地模型结果或离线导入工具结果时，将执行原件与检测计划中的用例关联。执行输入中的项目编号、样品名称、样品版本和授权引用须与冻结合同一致。模型观察编号来自 `observations.jsonl` 的 `id`。离线工具导入结果的观察编号见 `observations.json`。一份归档可关联多个用例，重复关联返回已有原始记录编号。
+
+```bash
+asl pack-run workspace/runs/ASL-执行编号 --out workspace/execution.zip
+asl project --db workspace/projects.sqlite attach-run P001 --actor tester01 \
+  --bundle workspace/execution.zip --link Q01 PF-0001
+asl project --db workspace/projects.sqlite export-run P001 --actor reviewer01 \
+  --run-id ASL-执行编号 --out workspace/execution-verified.zip
+```
+
+CLI 也接受执行原件目录。Web 在项目用例内上传 `asl pack-run` 生成的未压缩 ZIP 并选择观察编号，单包上限 512 MiB。归档保留原清单及各成员，证据索引记录引用位置和摘要。复核、批准、报告导出及备份检查相关归档的完整性。未知、未测和异常观察保留原状态，判定仍须人工填写。原件、项目库与导出报告包含原始响应，须留在机构私有工作区。
+
+旧版 SQLite 项目库在首次成功关联执行原件时事务化迁移。导入错误会回滚本批变更。部署在升级前应备份现有项目库，并用恢复目录完成一次升级演练。
 
 ## 导出及恢复
 

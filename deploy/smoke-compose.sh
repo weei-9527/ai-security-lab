@@ -52,6 +52,36 @@ for user in ("ci-analyst", "ci-reviewer", "ci-approver"):
 PY
 check_https
 
+asl_run_id=$(docker compose exec -T web python - <<'PY'
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import yaml
+from asl.imports import import_bundle
+from asl.projects import ProjectStore
+
+with TemporaryDirectory() as temporary:
+    directory = Path(temporary)
+    registry = directory / "registry.yaml"
+    data = yaml.safe_load(Path("/etc/asl/capabilities.demo.yaml").read_text())
+    data["capabilities"][0].update(method_status="METHOD_CONFIRMED", method_record_reference="CI-SYNTHETIC",
+        method_authorizer="ci", scope_status="DECLARED_IN_SCOPE", scope_reference="CI-SYNTHETIC", scope_reviewer="ci")
+    registry.write_text(yaml.safe_dump(data))
+    contract = {"project": "CI-EVIDENCE", "sample": "合成样品", "sample_version": "1", "authorization": "CI-SYNTHETIC"}
+    capability = "ASL-DEMO-RAG-001"
+    store = ProjectStore("/var/lib/asl/projects.sqlite")
+    store.create(registry, **contract, client="合成委托方", requested=[capability], analyst="ci-analyst",
+                 reviewer="ci-reviewer", approver="ci-approver")
+    store.review_contract("CI-EVIDENCE", "ci-reviewer", "合成合同")
+    store.freeze_plan("CI-EVIDENCE", "ci-analyst", [{"id": "Q1", "capability_id": capability, "procedure": "合成用例"}])
+    raw = directory / "scanner.json"
+    raw.write_bytes(b'{"results":{"results":[{"success":false}]}}')
+    run = import_bundle(raw, directory / "runs", engine="promptfoo", tool_version="synthetic",
+                        operator="synthetic", **contract)
+    store.attach_run("CI-EVIDENCE", "ci-analyst", [("Q1", "PF-0001")], source=run)
+    print(run.name)
+PY
+)
+
 docker compose stop proxy web
 asl_backup_sha=$(docker compose run --rm --no-deps -T -v "$asl_smoke_root/backups:/backups" web \
   python -m asl.deployment backup /var/lib/asl /backups/deployment.zip)
@@ -61,4 +91,4 @@ test "$(sha256sum "$asl_smoke_root/backups/deployment.zip" | cut -d ' ' -f 1)" =
 
 export ASL_DATA_DIR="$asl_smoke_root/backups/restored"
 docker compose up -d --force-recreate --no-build --wait --wait-timeout 120
-check_https --existing
+check_https --existing --synthetic-run-id "$asl_run_id"

@@ -12,10 +12,11 @@ from pathlib import Path
 
 from .capability import ID, MAX_BYTES, build_contract, read_small, required_text
 from .core import now
+from .run_archive import CHUNK, read_archive
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 DECISIONS = ("PASS", "FAIL", "INCONCLUSIVE", "NOT_TESTED", "ERROR")
-OBSERVATIONS = ("OBSERVED", "NOT_TESTED", "ERROR")
+OBSERVATIONS = ("OBSERVED", "NOT_TESTED", "ERROR", "UNKNOWN")
 ROLES = ("analyst", "reviewer", "approver")
 SCHEMA = """
 BEGIN IMMEDIATE;
@@ -59,6 +60,38 @@ CREATE INDEX events_project_seq ON events(project_id, seq);
 PRAGMA user_version = 1;
 COMMIT;
 """
+RUN_SCHEMA = (
+    "ALTER TABLE evidence ADD COLUMN source_kind TEXT NOT NULL DEFAULT 'MANUAL' CHECK(source_kind IN ('MANUAL','RUN'))",
+    """CREATE TABLE execution_runs (
+        project_id TEXT NOT NULL REFERENCES projects(id), id TEXT NOT NULL, mode TEXT NOT NULL,
+        manifest_sha256 TEXT NOT NULL, archive_sha256 TEXT NOT NULL, bytes INTEGER NOT NULL,
+        actor TEXT NOT NULL, recorded_at TEXT NOT NULL,
+        PRIMARY KEY(project_id, id), FOREIGN KEY(project_id, actor) REFERENCES memberships(project_id, actor)
+    )""",
+    """CREATE TABLE execution_chunks (
+        project_id TEXT NOT NULL, run_id TEXT NOT NULL, position INTEGER NOT NULL, payload BLOB NOT NULL,
+        PRIMARY KEY(project_id, run_id, position),
+        FOREIGN KEY(project_id, run_id) REFERENCES execution_runs(project_id, id)
+    )""",
+    """CREATE TABLE evidence_links (
+        project_id TEXT NOT NULL, case_id TEXT NOT NULL, evidence_id TEXT NOT NULL,
+        run_id TEXT NOT NULL, observation_id TEXT NOT NULL, reference TEXT NOT NULL,
+        PRIMARY KEY(project_id, case_id, run_id, observation_id), UNIQUE(project_id, case_id, evidence_id),
+        FOREIGN KEY(project_id, run_id) REFERENCES execution_runs(project_id, id),
+        FOREIGN KEY(project_id, case_id, evidence_id) REFERENCES evidence(project_id, case_id, id)
+    )""",
+    "PRAGMA user_version = 2",
+)
+
+
+def _version(db):
+    return db.execute("PRAGMA user_version").fetchone()[0]
+
+
+def _migrate(db):
+    if _version(db) == 1:
+        for statement in RUN_SCHEMA:
+            db.execute(statement)
 
 
 def identifier(value, label):
@@ -77,6 +110,9 @@ def initialize(path: Path):
         pass
     with closing(sqlite3.connect(path)) as db:
         db.executescript(SCHEMA)
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            _migrate(db)
     return path
 
 
@@ -97,7 +133,7 @@ class ProjectStore:
             db.execute("PRAGMA foreign_keys = ON")
             with db:
                 db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
-                if db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
+                if _version(db) not in (1, SCHEMA_VERSION):
                     raise ValueError("项目数据库版本不受支持")
                 yield db
 
@@ -106,9 +142,13 @@ class ProjectStore:
             if (db.execute("PRAGMA integrity_check").fetchall()[0][0] != "ok"
                     or db.execute("PRAGMA foreign_key_check").fetchone() is not None):
                 raise ValueError("项目数据库完整性校验失败")
-            for row in db.execute("SELECT content, sha256 FROM evidence"):
+            for row in db.execute("SELECT * FROM evidence"):
                 if hashlib.sha256(row["content"]).hexdigest() != row["sha256"]:
                     raise ValueError("原始记录完整性校验失败")
+                self._execution_link(db, row)
+            if _version(db) == SCHEMA_VERSION:
+                for run in db.execute("SELECT * FROM execution_runs"):
+                    self._check_run(db, run)
 
     def copy_verified(self, output: Path):
         """Back up or restore with SQLite's online snapshot, publishing only after verification."""
@@ -234,7 +274,8 @@ class ProjectStore:
                 raise ValueError("原始记录不能为空或超过 2 MiB")
             evidence_id = "EV-" + uuid.uuid4().hex
             sha = hashlib.sha256(content).hexdigest()
-            db.execute("INSERT INTO evidence VALUES (?,?,?,?,?,?,?,?,?)",
+            db.execute("""INSERT INTO evidence(project_id,case_id,id,actor,recorded_at,source,observation,sha256,content)
+                          VALUES (?,?,?,?,?,?,?,?,?)""",
                        (project, case_id, evidence_id, actor, now(), source, observation, sha, content))
             self._event(db, project, actor, "EVIDENCE_ADDED",
                         {"case_id": case_id, "evidence_id": evidence_id, "sha256": sha})
@@ -249,10 +290,124 @@ class ProjectStore:
             raise ValueError("原始记录缺失、跨用例或完整性校验失败")
         return row
 
+    def _execution_link(self, db, evidence):
+        if "source_kind" not in evidence.keys() or evidence["source_kind"] == "MANUAL":
+            return None
+        link = db.execute(
+            """SELECT execution_runs.*, evidence_links.observation_id, evidence_links.reference
+               FROM evidence_links JOIN execution_runs ON execution_runs.project_id=evidence_links.project_id
+                    AND execution_runs.id=evidence_links.run_id
+               WHERE evidence_links.project_id=? AND evidence_links.case_id=? AND evidence_links.evidence_id=?""",
+            (evidence["project_id"], evidence["case_id"], evidence["id"]),
+        ).fetchone()
+        if link is None or json.loads(evidence["content"]) != {
+            "run_id": link["id"], "archive_sha256": link["archive_sha256"],
+            "manifest_sha256": link["manifest_sha256"], "observation_id": link["observation_id"],
+            "reference": link["reference"], "status": evidence["observation"],
+        }:
+            raise ValueError("原始记录与执行原件关联不一致")
+        return link
+
     def evidence_bytes(self, project, actor, case_id, evidence_id):
         with self.transaction() as db:
             self._project(db, project, actor)
-            return self._evidence(db, project, case_id, evidence_id)["content"]
+            evidence = self._evidence(db, project, case_id, evidence_id)
+            self._execution_link(db, evidence)
+            return evidence["content"]
+
+    def _check_run(self, db, run, output=None):
+        sha = hashlib.sha256()
+        size = 0
+        rows = db.execute(
+            """SELECT position, payload FROM execution_chunks WHERE project_id=? AND run_id=? ORDER BY position""",
+            (run["project_id"], run["id"]),
+        )
+        for index, row in enumerate(rows):
+            chunk = row["payload"]
+            if row["position"] != index or not chunk or len(chunk) > CHUNK:
+                raise ValueError("执行原件分段校验失败")
+            sha.update(chunk)
+            size += len(chunk)
+            if size > run["bytes"]:
+                raise ValueError("执行原件归档完整性校验失败")
+            if output is not None:
+                output.write(chunk)
+        if size != run["bytes"] or sha.hexdigest() != run["archive_sha256"]:
+            raise ValueError("执行原件归档完整性校验失败")
+
+    def export_run(self, project, actor, run_id, output):
+        with self.transaction() as db:
+            self._project(db, project, actor)
+            run = None if _version(db) == 1 else db.execute(
+                "SELECT * FROM execution_runs WHERE project_id=? AND id=?", (project, run_id),
+            ).fetchone()
+            if run is None:
+                raise ValueError("执行原件不可访问")
+            self._check_run(db, run, output)
+
+    def attach_run(self, project, actor, mappings, *, source=None, upload=None):
+        if not mappings:
+            raise ValueError("须指定至少一项用例与观察的关联")
+        with self.transaction() as db:
+            self._state(self._project(db, project, actor, "analyst"), "IN_PROGRESS")
+        with read_archive(source=source, upload=upload) as archive, self.transaction(write=True) as db:
+            record = self._project(db, project, actor, "analyst")
+            self._state(record, "IN_PROGRESS")
+            contract = json.loads(record["contract"])
+            for field in ("project", "sample", "sample_version", "authorization_reference"):
+                if archive.plan.get(field) != contract[field]:
+                    raise ValueError("执行范围与项目、样品、版本或授权记录不一致")
+            links = {}
+            for case, observation in mappings:
+                required_text(observation, "观察编号")
+                if observation not in archive.observations or not db.execute(
+                        "SELECT 1 FROM cases WHERE project_id=? AND id=?", (project, case)).fetchone():
+                    raise ValueError("选择的用例或观察不存在")
+                links[case, observation] = archive.observations[observation]
+            if len(links) != len(mappings):
+                raise ValueError("用例和观察关联重复")
+            _migrate(db)
+            run = db.execute("SELECT * FROM execution_runs WHERE project_id=? AND id=?",
+                             (project, archive.run_id)).fetchone()
+            if run is None:
+                archive_sha = archive.archive_sha256
+                db.execute("INSERT INTO execution_runs VALUES (?,?,?,?,?,?,?,?)",
+                           (project, archive.run_id, archive.mode, archive.manifest_sha256,
+                            archive_sha, archive.path.stat().st_size, actor, now()))
+                with archive.path.open("rb") as stream:
+                    db.executemany("INSERT INTO execution_chunks VALUES (?,?,?,?)",
+                                   ((project, archive.run_id, index, chunk) for index, chunk in
+                                    enumerate(iter(lambda: stream.read(CHUNK), b""))))
+            else:
+                if run["manifest_sha256"] != archive.manifest_sha256:
+                    raise ValueError("同一执行编号已登记为不同的原件")
+                self._check_run(db, run)
+                archive_sha = run["archive_sha256"]
+            linked_ids = []
+            for (case, observation), (reference, state) in links.items():
+                existing = db.execute(
+                    """SELECT evidence_id FROM evidence_links
+                       WHERE project_id=? AND case_id=? AND run_id=? AND observation_id=?""",
+                    (project, case, archive.run_id, observation),
+                ).fetchone()
+                if existing:
+                    linked_ids.append(existing["evidence_id"])
+                    continue
+                provenance = {"run_id": archive.run_id, "archive_sha256": archive_sha,
+                              "manifest_sha256": archive.manifest_sha256, "observation_id": observation,
+                              "reference": reference, "status": state}
+                evidence_id = "EV-" + uuid.uuid4().hex
+                payload = encode(provenance).encode()
+                db.execute("""INSERT INTO evidence(project_id,case_id,id,actor,recorded_at,source,observation,sha256,
+                              content,source_kind) VALUES (?,?,?,?,?,?,?,?,?,'RUN')""",
+                           (project, case, evidence_id, actor, now(), "执行原件 " + archive.run_id, state,
+                            hashlib.sha256(payload).hexdigest(), payload))
+                db.execute("INSERT INTO evidence_links VALUES (?,?,?,?,?,?)",
+                           (project, case, evidence_id, archive.run_id, observation, reference))
+                self._event(db, project, actor, "EXECUTION_EVIDENCE_LINKED",
+                            {"case_id": case, "evidence_id": evidence_id, **provenance})
+                linked_ids.append(evidence_id)
+        return linked_ids
 
     def decide(self, project, actor, case_id, *, evidence_id, verdict, rationale):
         required_text(rationale, "判定理由")
@@ -261,9 +416,12 @@ class ProjectStore:
         with self.transaction(write=True) as db:
             record = self._project(db, project, actor, "analyst")
             self._state(record, "IN_PROGRESS")
-            observation = self._evidence(db, project, case_id, evidence_id)["observation"]
+            evidence = self._evidence(db, project, case_id, evidence_id)
+            self._execution_link(db, evidence)
+            observation = evidence["observation"]
             allowed = {"OBSERVED": ("PASS", "FAIL", "INCONCLUSIVE"),
-                       "NOT_TESTED": ("NOT_TESTED", "INCONCLUSIVE"), "ERROR": ("ERROR", "INCONCLUSIVE")}
+                       "NOT_TESTED": ("NOT_TESTED", "INCONCLUSIVE"), "ERROR": ("ERROR", "INCONCLUSIVE"),
+                       "UNKNOWN": ("INCONCLUSIVE",)}
             if verdict not in allowed[observation]:
                 raise ValueError("原始记录的执行状态与判定不一致")
             latest = db.execute("SELECT max(revision) FROM decisions WHERE project_id=? AND case_id=?",
@@ -283,12 +441,17 @@ class ProjectStore:
         ).fetchall()
         if not rows or any(row["revision"] is None for row in rows):
             raise ValueError("仍有用例缺少逐题判定或原始记录")
+        checked_runs = set()
         for row in rows:
             ref = db.execute(
                 "SELECT evidence_id FROM decisions WHERE project_id=? AND case_id=? AND revision=?",
                 (project, row["id"], row["revision"]),
             ).fetchone()
-            self._evidence(db, project, row["id"], ref["evidence_id"])
+            evidence = self._evidence(db, project, row["id"], ref["evidence_id"])
+            link = self._execution_link(db, evidence)
+            if link is not None and link["id"] not in checked_runs:
+                self._check_run(db, link)
+                checked_runs.add(link["id"])
         return {row["id"]: row["revision"] for row in rows}
 
     def review(self, project, actor, *, rationale, accept):
@@ -323,7 +486,7 @@ class ProjectStore:
                              {"rationale": rationale, "review_event": review["seq"],
                               "revisions": revisions})
 
-    def snapshot(self, project, actor):
+    def snapshot(self, project, actor, *, verify_runs=False):
         with self.transaction() as db:
             record = dict(self._project(db, project, actor))
             record["contract"] = json.loads(record["contract"])
@@ -341,6 +504,17 @@ class ProjectStore:
                 record[field] = [dict(row) for row in db.execute(query, (project,))]
             for event in record["events"]:
                 event["detail"] = json.loads(event["detail"])
+            if _version(db) == SCHEMA_VERSION:
+                rows = db.execute("SELECT * FROM execution_runs WHERE project_id=? ORDER BY id", (project,))
+                record["runs"] = [dict(row) for row in rows]
+            else:
+                record["runs"] = []
+            if verify_runs:
+                for run in record["runs"]:
+                    self._check_run(db, run)
             for evidence in record["evidence"]:
-                self._evidence(db, project, evidence["case_id"], evidence["id"])
+                raw = self._evidence(db, project, evidence["case_id"], evidence["id"])
+                link = self._execution_link(db, raw)
+                if link is not None:
+                    evidence["execution"] = json.loads(raw["content"])
         return record

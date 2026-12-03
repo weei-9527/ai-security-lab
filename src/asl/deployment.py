@@ -76,6 +76,9 @@ def _verify_accounts(path, *, archive=False):
 
 def initialize_storage(directory):
     _directory(directory)
+    temporary = directory / "tmp"
+    temporary.mkdir(mode=0o700, exist_ok=True)
+    _directory(temporary)
     lock = directory / ".init.lock"
     fd = os.open(lock, os.O_CREAT | os.O_NOFOLLOW | os.O_RDWR, 0o600)
     with os.fdopen(fd, "rb") as stream:

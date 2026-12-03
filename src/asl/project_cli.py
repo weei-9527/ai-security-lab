@@ -2,6 +2,7 @@
 import json
 import os
 import sqlite3
+import tempfile
 from pathlib import Path
 
 from .capability import parse_standard_copies, read_small
@@ -24,6 +25,16 @@ def add_project_parser(commands):
         create.add_argument("--" + option, required=True)
     create.add_argument("--capability", action="append", required=True)
     create.add_argument("--standard-copy", action="append", nargs=2, metavar=("SOURCE_ID", "FILE"), default=[])
+    attach = actions.add_parser("attach-run")
+    attach.add_argument("project_id")
+    attach.add_argument("--actor", required=True)
+    attach.add_argument("--bundle", type=Path, required=True)
+    attach.add_argument("--link", action="append", nargs=2, metavar=("CASE", "OBSERVATION"), required=True)
+    export = actions.add_parser("export-run")
+    export.add_argument("project_id")
+    export.add_argument("--actor", required=True)
+    export.add_argument("--run-id", required=True)
+    export.add_argument("--out", type=Path, required=True)
 
     for name in ("contract-review", "plan", "evidence", "decision", "review", "approve", "show",
                  "export-evidence", "report"):
@@ -75,6 +86,16 @@ def _execute_project(args):
                             analyst=args.analyst, reviewer=args.reviewer, approver=args.approver,
                             standard_copies=parse_standard_copies(args.standard_copy))
     actor = args.actor
+    if action == "attach-run":
+        return json.dumps(store.attach_run(project, actor, args.link, source=args.bundle), ensure_ascii=False)
+    if action == "export-run":
+        with tempfile.TemporaryDirectory(prefix=".asl-export-", dir=args.out.parent) as directory:
+            pending = Path(directory) / "bundle"
+            fd = os.open(pending, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            with os.fdopen(fd, "wb") as stream:
+                store.export_run(project, actor, args.run_id, stream)
+            os.link(pending, args.out)
+        return args.out
     if action == "contract-review":
         store.review_contract(project, actor, args.reason)
     elif action == "plan":
@@ -95,7 +116,7 @@ def _execute_project(args):
         content = store.evidence_bytes(project, actor, args.case, args.evidence_id)
         return _write_private(args.out, content)
     elif action == "report":
-        record = store.snapshot(project, actor)
+        record = store.snapshot(project, actor, verify_runs=True)
         profile = json.loads(read_small(args.profile)) if args.profile else None
         return _write_private(args.out, render_project(record, profile))
     return project

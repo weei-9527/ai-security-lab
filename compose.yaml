@@ -47,6 +47,7 @@ services:
       ASL_WEB_REPORT_PROFILE: "${ASL_REPORT_PROFILE_FILE:-}"
       ASL_WEB_HOSTS: "${ASL_SITE_HOST:-localhost},127.0.0.1"
       ASL_WEB_TRUST_SINGLE_PROXY: "1"
+      TMPDIR: /var/lib/asl/tmp
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; assert u.urlopen('http://127.0.0.1:8000/healthz', timeout=3).read() == b'ok\\n'"]
       interval: 5s
