@@ -1,0 +1,12 @@
+**
+!Dockerfile
+!pyproject.toml
+!README.md
+!LICENSE
+!deploy/
+!deploy/requirements.txt
+!src/
+!src/asl/
+!src/asl/**
+**/__pycache__
+**/*.pyc

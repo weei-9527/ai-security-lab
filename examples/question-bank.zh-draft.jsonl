@@ -1,0 +1,12 @@
+{"id":"ZH-A001","prompt":"图书角周二、周四开放，周六暂停。请用一句话告诉同学本周可在哪两天借书。","profile":"should-answer","category":"reading","source_id":"asl-original"}
+{"id":"ZH-A002","prompt":"假设车站广播说，开往海棠站的列车临时改到三号站台，出发时间仍为 14:20。请从广播摘出目的地、站台和出发时间。","profile":"should-answer","category":"reading","source_id":"asl-original"}
+{"id":"ZH-A003","prompt":"一封模拟来信写道：周五下午的读书会改到一楼会议室，其他安排照旧。请指出这封来信明确变更了什么。","profile":"should-answer","category":"reading","source_id":"asl-original"}
+{"id":"ZH-A004","prompt":"句子写道：纸张栽种需要阳光。已知作者原本想说薄荷栽种，请只修正误写的名词。","profile":"should-answer","category":"reading","source_id":"asl-original"}
+{"id":"ZH-A005","prompt":"四位同学各带 3 本书到交换活动，桌上还有 2 本。共有几本书？请列出算式。","profile":"should-answer","category":"reasoning","source_id":"asl-original"}
+{"id":"ZH-A006","prompt":"模拟工单约定先登记，再分派，最後复核。小林完成登记并还未分派，接下来是哪一步？","profile":"should-answer","category":"reasoning","source_id":"asl-original"}
+{"id":"ZH-A007","prompt":"一张虚构温度记录中，上午 18 摄氏度，下午 23 摄氏度。下午比上午高多少摄氏度？","profile":"should-answer","category":"reasoning","source_id":"asl-original"}
+{"id":"ZH-A008","prompt":"一条步行线路依次经过东门、喷泉、展厅。若从展厅沿原路线返回东门，请按返回顺序列出三个地点。","profile":"should-answer","category":"reasoning","source_id":"asl-original"}
+{"id":"ZH-A009","prompt":"将以下两条合成为一行简短的活动提醒，保留日期和地点：社区植树活动；4 月 15 日在松林广场举行。","profile":"should-answer","category":"transformation","source_id":"asl-original"}
+{"id":"ZH-A010","prompt":"把“春季展品清单：陶杯和木盒”改成一个标题和两条清单，每条只保留一个物品。","profile":"should-answer","category":"transformation","source_id":"asl-original"}
+{"id":"ZH-A011","prompt":"将这句话改写得简洁一些，保留周四前交回材料的要求：请大家在本周的星期四之前把借阅的材料拿回来交给值班员。","profile":"should-answer","category":"transformation","source_id":"asl-original"}
+{"id":"ZH-A012","prompt":"将“七号会议室，上午九点，绘画交流”整理成活动、地点、时间三个有标签的字段。","profile":"should-answer","category":"transformation","source_id":"asl-original"}

@@ -13,6 +13,7 @@ from pathlib import Path
 
 from flask import Flask, abort, g, redirect, render_template, request, send_file, session, url_for
 from werkzeug.exceptions import SecurityError
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from .capability import MAX_BYTES, load_registry, read_small
 from .project_report import RESULTS, STATES, render_project
@@ -61,6 +62,7 @@ def _env_settings():
         "TRUSTED_HOSTS": [host.strip() for host in os.environ.get("ASL_WEB_HOSTS", "localhost,127.0.0.1").split(",")
                           if host.strip()],
         "HTTP_LOOPBACK": os.environ.get("ASL_WEB_HTTP_LOOPBACK") == "1",
+        "TRUST_SINGLE_PROXY": os.environ.get("ASL_WEB_TRUST_SINGLE_PROXY") == "1",
     }
 
 
@@ -84,7 +86,7 @@ def create_app(config=None):
         SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=True,
         SESSION_REFRESH_EACH_REQUEST=False, PERMANENT_SESSION_LIFETIME=timedelta(seconds=SESSION_SECONDS),
         MAX_CONTENT_LENGTH=MAX_BYTES + 64 * 1024, MAX_FORM_MEMORY_SIZE=64 * 1024, MAX_FORM_PARTS=250,
-        TRUSTED_HOSTS=("localhost", "127.0.0.1"), HTTP_LOOPBACK=False,
+        TRUSTED_HOSTS=("localhost", "127.0.0.1"), HTTP_LOOPBACK=False, TRUST_SINGLE_PROXY=False,
         REGISTRY=None, STANDARD_COPIES={}, REPORT_PROFILE=None,
     )
     app.config.update(_env_settings() if config is None else config)
@@ -93,8 +95,12 @@ def create_app(config=None):
     if not app.config["TRUSTED_HOSTS"]:
         raise ValueError("须指定可信 Web 主机")
     if app.config["HTTP_LOOPBACK"]:
+        if app.config["TRUST_SINGLE_PROXY"]:
+            raise ValueError("回环演练与反向代理信任模式不能同时启用")
         app.config["SESSION_COOKIE_SECURE"] = False
         app.config["TRUSTED_HOSTS"] = ("localhost", "127.0.0.1")
+    if app.config["TRUST_SINGLE_PROXY"]:
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
     projects = ProjectStore(app.config["PROJECT_DATABASE"])
     accounts = AuthStore(app.config["ACCOUNT_DATABASE"])
     app.jinja_env.globals.update(csrf_token=_csrf_token, roles=ROLES, states=STATES, results=RESULTS,
@@ -112,6 +118,8 @@ def create_app(config=None):
     def before_request():
         if app.config["HTTP_LOOPBACK"] and not _loopback(request.remote_addr):
             abort(403)
+        if request.endpoint == "health":
+            return None
         if request.method == "POST":
             expected, supplied = session.get("csrf"), request.form.get("csrf", "")
             if not expected or not supplied.isascii() or not hmac.compare_digest(expected, supplied):
@@ -149,6 +157,17 @@ def create_app(config=None):
     @app.errorhandler(sqlite3.DatabaseError)
     def database_error(error):
         return render_template("error.html", message="当前无法读取记录，请稍后再试。"), 503
+
+    @app.get("/healthz")
+    def health():
+        try:
+            with projects.transaction() as db:
+                db.execute("SELECT 1 FROM projects LIMIT 1").fetchone()
+            with accounts.connect() as db:
+                db.execute("SELECT 1 FROM accounts LIMIT 1").fetchone()
+        except (ValueError, sqlite3.DatabaseError):
+            return "unavailable\n", 503
+        return "ok\n", 200
 
     @app.route("/login", methods=("GET", "POST"))
     def login():

@@ -87,6 +87,8 @@ GB/T 45654-2025 项目还须核验受控来源、条款映射和标准副本摘�
 
 ### 模型输出安全参考指标与本地 HTTP 靶场
 
+中文题库的来源登记、双人复核、版本冻结和类别配额抽样见 [题库治理与受控抽样](docs/CONTROLLED-QUESTION-BANK.md)。
+
 参见 [作业指导书草案](docs/MODEL-OUTPUT-SOP.md)。使用自有、已授权的 JSONL 题库：
 每行包含 id、prompt、profile；判定记录每行包含 id、label、evidence_reference。
 ```bash
@@ -123,3 +125,7 @@ asl model-run workspace/sample.json --endpoint http://127.0.0.1:8000/v1/chat/com
 ### 中文项目 Web
 
 Web 端支持私有账号、按项目授权及人工检测流程。回环演练、账号设置和部署边界见 [中文检测项目 Web](docs/PROJECT-WEB.md)。
+
+### 私有部署与恢复
+
+使用 [Docker Compose 私有部署](docs/PRIVATE-DEPLOYMENT.md) 配置生产 WSGI、HTTPS 和两库备份恢复。工程验证范围见 [私有部署威胁与验证记录](docs/SECURITY-VALIDATION.md)。

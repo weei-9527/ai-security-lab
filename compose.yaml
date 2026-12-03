@@ -1,0 +1,99 @@
+x-app: &app
+  image: "${ASL_IMAGE:-asl-private:local}"
+  build:
+    context: .
+  user: "${ASL_UID:-10001}:${ASL_GID:-10001}"
+  read_only: true
+  tmpfs:
+    - /tmp:rw,nosuid,nodev,noexec,mode=1777,size=64m
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  pids_limit: 96
+  mem_limit: 512m
+  networks:
+    - storage
+  volumes:
+    - type: bind
+      source: "${ASL_DATA_DIR:?请配置私有数据目录}"
+      target: /var/lib/asl
+      bind:
+        create_host_path: false
+    - type: bind
+      source: "${ASL_CONFIG_DIR:-./examples}"
+      target: /etc/asl
+      read_only: true
+      bind:
+        create_host_path: false
+
+services:
+  init:
+    <<: *app
+    command: ["python", "-m", "asl.deployment", "init", "/var/lib/asl"]
+
+  web:
+    <<: *app
+    restart: unless-stopped
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    environment:
+      ASL_PROJECT_DB: /var/lib/asl/projects.sqlite
+      ASL_ACCOUNT_DB: /var/lib/asl/accounts.sqlite
+      ASL_WEB_KEY: /var/lib/asl/session.key
+      ASL_WEB_REGISTRY: "${ASL_REGISTRY_FILE:-/etc/asl/capabilities.demo.yaml}"
+      ASL_WEB_STANDARD_COPIES: "${ASL_STANDARD_COPIES_FILE:-}"
+      ASL_WEB_REPORT_PROFILE: "${ASL_REPORT_PROFILE_FILE:-}"
+      ASL_WEB_HOSTS: "${ASL_SITE_HOST:-localhost},127.0.0.1"
+      ASL_WEB_TRUST_SINGLE_PROXY: "1"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; assert u.urlopen('http://127.0.0.1:8000/healthz', timeout=3).read() == b'ok\\n'"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+      start_period: 5s
+
+  proxy:
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    user: "${ASL_TLS_UID:-10002}:${ASL_TLS_GID:-10002}"
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_healthy
+    entrypoint: ["/usr/bin/caddy"]
+    command: ["run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,mode=1777,size=32m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 128m
+    environment:
+      ASL_SITE_HOST: "${ASL_SITE_HOST:-localhost}"
+      XDG_CONFIG_HOME: /tmp
+      XDG_DATA_HOME: /tmp
+    ports:
+      - "${ASL_BIND_ADDR:-127.0.0.1}:${ASL_HTTPS_PORT:-8443}:8443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+    secrets:
+      - asl_tls_cert
+      - asl_tls_key
+    networks:
+      - edge
+      - storage
+
+networks:
+  storage:
+    internal: true
+  edge: {}
+
+secrets:
+  asl_tls_cert:
+    file: "${ASL_TLS_CERT_FILE:?请配置 TLS 完整证书链}"
+  asl_tls_key:
+    file: "${ASL_TLS_KEY_FILE:?请配置 TLS 私钥}"
