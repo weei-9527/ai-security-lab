@@ -125,3 +125,7 @@ asl model-run workspace/sample.json --endpoint http://127.0.0.1:8000/v1/chat/com
 ### 中文项目 Web
 
 Web 端支持私有账号、按项目授权及人工检测流程。回环演练、账号设置和部署边界见 [中文检测项目 Web](docs/PROJECT-WEB.md)。
+
+### 私有部署与恢复
+
+使用 [Docker Compose 私有部署](docs/PRIVATE-DEPLOYMENT.md) 配置生产 WSGI、HTTPS 和两库备份恢复。工程验证范围见 [私有部署威胁与验证记录](docs/SECURITY-VALIDATION.md)。
