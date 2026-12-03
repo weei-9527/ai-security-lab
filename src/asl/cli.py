@@ -10,6 +10,7 @@ from .metrics import PROFILES, sample_dataset, score
 from .lab import run_lab
 from .runner import execute_model
 from .assessment import score_run
+from .project_cli import add_project_parser, run_project
 
 
 def main(argv=None):
@@ -59,6 +60,7 @@ def main(argv=None):
     bound.add_argument('bundle',type=Path); bound.add_argument('labels',type=Path)
     bound.add_argument('--assessor',required=True); bound.add_argument('--method-reference',required=True)
     bound.add_argument('--out',type=Path,required=True)
+    add_project_parser(sub)
     a=p.parse_args(argv)
     try:
         if a.command=='standards':
@@ -101,6 +103,7 @@ def main(argv=None):
         elif a.command=='score-run':
             print(score_run(a.bundle,a.labels,a.out,assessor=a.assessor,method_reference=a.method_reference))
         elif a.command=='report': print(export_report(a.bundle,a.out))
+        elif a.command=='project': run_project(a)
         return 0
     except (ValueError,OSError,KeyError,TypeError,AttributeError,yaml.YAMLError) as exc:
         print(f'错误：{exc}',file=sys.stderr); return 2

@@ -89,8 +89,8 @@ def write_new(path, data):
     return path
 
 
-def prepare_contract(registry_path, output, *, project, client, sample, sample_version,
-                     authorization, operator, requested):
+def build_contract(registry_path, *, project, client, sample, sample_version,
+                   authorization, operator, requested):
     for field in ("project", "client", "sample", "sample_version", "authorization", "operator"):
         required_text(locals()[field], field)
     if not isinstance(requested, list) or not requested or len(requested) > 1000:
@@ -114,7 +114,7 @@ def prepare_contract(registry_path, output, *, project, client, sample, sample_v
                 blockers.append("SCOPE_NOT_DECLARED")
         items.append({"capability_id": item, "capability_snapshot": row,
                       "blockers": blockers, "status": "BLOCKED" if blockers else "REVIEW_REQUIRED"})
-    return write_new(output, {
+    return {
         "schema_version": 1, "contract_id": "CR-" + uuid.uuid4().hex,
         "created_at": now(), "project": project, "client": client, "sample": sample,
         "sample_version": sample_version, "authorization_reference": authorization,
@@ -122,7 +122,11 @@ def prepare_contract(registry_path, output, *, project, client, sample, sample_v
         "registry_version": registry["registry_version"], "registry_sha256": sha,
         "items": items, "status": "BLOCKED" if any(i["blockers"] for i in items) else "REVIEW_REQUIRED",
         "disclaimer": "能力及资质为机构自报，须人工合同评审；不自动授予资质、批准或检测权限。"
-    })
+    }
+
+
+def prepare_contract(registry_path, output, **fields):
+    return write_new(output, build_contract(registry_path, **fields))
 
 
 def export_matrix(registry_path, output):
