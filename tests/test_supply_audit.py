@@ -1,12 +1,17 @@
 import hashlib
+import io
 import json
 import runpy
+import tarfile
 from pathlib import Path
 
 import pytest
 
 DEPLOY = Path(__file__).resolve().parents[1] / "deploy"
-summarize = runpy.run_path(str(DEPLOY / "summarize_audit.py"))["summarize"]
+functions = runpy.run_path(str(DEPLOY / "summarize_audit.py"))
+summarize = functions["summarize"]
+saved_image_identity = functions["saved_image_identity"]
+LAYERS = ["sha256:" + "a" * 64]
 
 
 def store(path, value):
@@ -28,8 +33,11 @@ def report(tmp_path, *, web_id="sha256:web", proxy_id="sha256:proxy"):
         ]})
         vulnerabilities = [{"VulnerabilityID": "SYNTHETIC-001", "PkgName": "fixture", "InstalledVersion": "1",
                             "FixedVersion": "2", "Severity": "HIGH"}] if label == "web" else []
+        store(tmp_path / f"{label}.image.json", {
+            "image_id": image_id, "diff_ids": LAYERS, "archive_sha256": "synthetic",
+        })
         store(tmp_path / f"{label}.scan.json", {
-            "Metadata": {"ImageID": image_id, "OS": {"Family": "fixture"}},
+            "Metadata": {"ImageID": "scanner-container-config", "DiffIDs": LAYERS, "OS": {"Family": "fixture"}},
             "Results": [{"Target": "fixture", "Vulnerabilities": vulnerabilities}],
         })
     return lock
@@ -46,6 +54,7 @@ def test_audit_binds_artifacts_to_image_inputs_and_keeps_findings(tmp_path):
         "severity": "HIGH",
     }]
     assert result["images"]["web"]["vulnerability_counts"] == {"HIGH": 1}
+    assert result["images"]["web"]["scanner_image_id"] == "scanner-container-config"
     assert result["images"]["proxy"]["vulnerability_counts"] == {}
     assert result["images"]["proxy"]["component_license_missing"] == 1
     assert result["images"]["web"]["sbom_sha256"] == hashlib.sha256(
@@ -56,6 +65,7 @@ def test_audit_binds_artifacts_to_image_inputs_and_keeps_findings(tmp_path):
 
 @pytest.mark.parametrize("failure,message", [
     ("wrong_image", "镜像 ID"),
+    ("different_rootfs", "文件系统层摘要"),
     ("unlocked", "部署锁不一致"),
     ("missing_components", "缺少组件"),
     ("empty_results", "扫描目标"),
@@ -65,6 +75,11 @@ def test_incomplete_audit_evidence_is_rejected(tmp_path, failure, message):
     lock = report(tmp_path, web_id="sha256:unexpected" if failure == "wrong_image" else "sha256:web")
     if failure == "unlocked":
         lock.write_text("Flask==3.1.2\n")
+    elif failure == "different_rootfs":
+        path = tmp_path / "web.scan.json"
+        value = json.loads(path.read_text())
+        value["Metadata"]["DiffIDs"] = ["sha256:" + "b" * 64]
+        store(path, value)
     elif failure == "missing_components":
         store(tmp_path / "proxy.cdx.json", {"bomFormat": "CycloneDX", "components": []})
     elif failure == "empty_results":
@@ -77,3 +92,20 @@ def test_incomplete_audit_evidence_is_rejected(tmp_path, failure, message):
     with pytest.raises(ValueError, match=message):
         summarize(tmp_path, lock, commit="synthetic", scanner="fixture",
                   web_id="sha256:web", proxy_id="sha256:proxy")
+
+
+def test_docker_export_binds_exact_config_and_rootfs(tmp_path):
+    config = json.dumps({"rootfs": {"diff_ids": LAYERS}}).encode()
+    source = tmp_path / "image.tar"
+    with tarfile.open(source, mode="w") as image:
+        for name, payload in (("config.json", config), ("manifest.json", b'[{"Config":"config.json"}]')):
+            info = tarfile.TarInfo(name)
+            info.size = len(payload)
+            image.addfile(info, io.BytesIO(payload))
+    image_id = "sha256:" + hashlib.sha256(config).hexdigest()
+    assert saved_image_identity(source, image_id) == {
+        "image_id": image_id, "diff_ids": LAYERS,
+        "archive_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+    }
+    with pytest.raises(ValueError, match="原始配置摘要"):
+        saved_image_identity(source, "sha256:" + "b" * 64)

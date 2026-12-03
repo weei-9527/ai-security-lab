@@ -1,6 +1,6 @@
 # 部署镜像供应链审查
 
-私有部署 CI 在恢复演练后扫描正在使用的 Web 与 HTTPS 代理镜像。审计任务按镜像 ID 校验目标，下载公开漏洞数据库后在断网容器中检查镜像 tar。扫描器不挂载 Docker socket、项目库、证据目录或 TLS 私钥。上传到 GitHub 的是软件清单、扫描结果、许可证摘要与校验记录。
+私有部署 CI 在恢复演练后扫描正在使用的 Web 与 HTTPS 代理镜像。审计任务用原始配置和文件系统层摘要校验目标，下载公开漏洞数据库后在断网容器中检查镜像 tar。扫描器不挂载 Docker socket、项目库、证据目录或 TLS 私钥。上传到 GitHub 的是软件清单、扫描结果、许可证摘要与校验记录。
 
 ## 查阅审计产物
 
@@ -11,6 +11,7 @@
 | `summary.json` | 校验代码提交、扫描器镜像摘要、两份受测镜像 ID、各产物摘要及所见漏洞 |
 | `web.cdx.json`、`proxy.cdx.json` | 检查实际镜像的 CycloneDX 软件成分清单及许可证信息覆盖 |
 | `web.scan.json`、`proxy.scan.json` | 检查组件、版本、已知风险、已公布修复版本及许可证扫描记录 |
+| `web.image.json`、`proxy.image.json` | 核对受测原始镜像配置 ID、文件系统层摘要及实际扫描的 tar 摘要 |
 | `python-notices.json` | 核对应用镜像已安装的 Python 包、许可证元数据及随轮子分发的许可文件摘要 |
 | `vulnerability-db.json` | 查阅本次使用的数据更新时间和下载记录 |
 

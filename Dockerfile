@@ -19,4 +19,4 @@ RUN python -m pip install --no-cache-dir --no-index --no-deps --find-links=/whee
     && useradd --uid 10001 --gid 10001 --no-create-home asl
 USER 10001:10001
 WORKDIR /tmp
-CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "2", "--worker-tmp-dir", "/tmp", "asl.web:create_app()"]
+CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "2", "--worker-tmp-dir", "/tmp", "--no-control-socket", "asl.web:create_app()"]

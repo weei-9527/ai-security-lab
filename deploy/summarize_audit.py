@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import re
+import tarfile
 from collections import Counter
 from pathlib import Path
 
@@ -12,7 +13,32 @@ def _read(path):
 
 
 def _sha(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    sha = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            sha.update(chunk)
+    return sha.hexdigest()
+
+
+def saved_image_identity(archive, image_id):
+    with tarfile.open(archive) as files:
+        entry = files.getmember("manifest.json")
+        if not entry.isfile() or entry.size > 1024 * 1024:
+            raise ValueError("Docker 导出清单不是预期的普通文件")
+        manifests = json.load(files.extractfile(entry))
+        if len(manifests) != 1:
+            raise ValueError("每份 Docker 导出包应只含一份受测镜像")
+        entry = files.getmember(manifests[0]["Config"])
+        if not entry.isfile() or entry.size > 1024 * 1024:
+            raise ValueError("Docker 导出镜像配置不是预期的普通文件")
+        config = files.extractfile(entry).read()
+    saved_id = "sha256:" + hashlib.sha256(config).hexdigest()
+    if saved_id != image_id:
+        raise ValueError(f"导出的原始配置摘要与运行镜像 ID 不一致：{saved_id} / {image_id}")
+    layers = json.loads(config)["rootfs"]["diff_ids"]
+    if not layers or any(not re.fullmatch(r"sha256:[0-9a-f]{64}", layer) for layer in layers):
+        raise ValueError("导出镜像缺少可验证的文件系统层摘要")
+    return {"image_id": image_id, "diff_ids": layers, "archive_sha256": _sha(archive)}
 
 
 def _canonical(name):
@@ -59,9 +85,9 @@ def _python_inventory(source, lock):
     }
 
 
-def _findings(report, image_id):
-    if report["Metadata"]["ImageID"] != image_id:
-        raise ValueError("扫描报告的镜像 ID 与 Docker 检查结果不一致")
+def _findings(report, diff_ids):
+    if report["Metadata"].get("DiffIDs") != diff_ids:
+        raise ValueError("扫描报告的文件系统层摘要与 Docker 导出包不一致")
     if not report.get("Results") or not report["Metadata"].get("OS"):
         raise ValueError("扫描报告缺少系统或扫描目标")
     records = []
@@ -81,10 +107,17 @@ def _image(directory, label, image_id):
     sbom = _read(sbom_path)
     if sbom.get("bomFormat") != "CycloneDX" or not sbom.get("components"):
         raise ValueError("镜像 CycloneDX 清单缺少组件")
-    findings = _findings(_read(scan_path), image_id)
+    identity_path = directory / f"{label}.image.json"
+    identity = _read(identity_path)
+    if identity["image_id"] != image_id:
+        raise ValueError("Docker 导出包的镜像 ID 与运行镜像不一致")
+    scan = _read(scan_path)
+    findings = _findings(scan, identity["diff_ids"])
     components = sbom["components"]
     return {
-        "image_id": image_id, "components": len(components),
+        "image_id": image_id, "scanner_image_id": scan["Metadata"].get("ImageID"),
+        "archive_sha256": identity["archive_sha256"], "image_identity_sha256": _sha(identity_path),
+        "components": len(components),
         "component_license_missing": sum(not component.get("licenses") for component in components),
         "vulnerability_counts": dict(Counter(row["severity"] for row in findings)),
         "sbom_sha256": _sha(sbom_path), "scan_sha256": _sha(scan_path), "findings": findings,
