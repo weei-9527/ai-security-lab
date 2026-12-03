@@ -48,3 +48,21 @@ pytest -q
 ASL 是辅助工具，不代表 CNAS 认可或 CMA 资质认定。检测机构负责确认能力范围、授权、方法验证/确认、系统验证、质量控制和正式报告。国标全文及受限题库不随项目分发；使用者需取得合法来源。本项目暂不连接真实系统，不收集真实客户数据。
 
 建议采用 Apache-2.0；详见 LICENSE。
+
+### 离线扫描记录导入与人工复核（开发版）
+
+支持导入 Promptfoo JSON 与 garak JSONL 的部分已知结构；不主动连接任何目标。
+需填写授权记录引用与工具版本（自报），原始扫描文件按字节保留。工具 PASS/FAIL
+仅作为观察信号，全部正式判定保持 INCONCLUSIVE；人工复核记录独立于原始包。
+仅在本地受控目录保存经授权数据，导入前确认文件不含不应留存的凭据和个人信息。
+
+```bash
+asl import-scan results.json --engine promptfoo --tool-version 1.0-example \
+  --project 示例 --sample 示例系统 --version 1.0 --operator 测试人员 \
+  --authorization LOCAL-DEMO --out workspace/runs
+asl review RUN_DIR --case PF-0001 --reviewer 复核人员 \
+  --decision RETEST --rationale 需补充原始证据 --out workspace/review.json
+asl report RUN_DIR --out workspace/draft.docx
+```
+
+版本值仅为命令示例，不代表已验证的上游版本。真实工具兼容性和方法验证仍需开展。
