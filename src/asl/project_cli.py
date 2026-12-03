@@ -4,7 +4,7 @@ import os
 import sqlite3
 from pathlib import Path
 
-from .capability import read_small
+from .capability import parse_standard_copies, read_small
 from .project_report import render_project
 from .projects import DECISIONS, OBSERVATIONS, ProjectStore, initialize
 
@@ -23,6 +23,7 @@ def add_project_parser(commands):
     for option in ("client", "sample", "version", "authorization", "analyst", "reviewer", "approver"):
         create.add_argument("--" + option, required=True)
     create.add_argument("--capability", action="append", required=True)
+    create.add_argument("--standard-copy", action="append", nargs=2, metavar=("SOURCE_ID", "FILE"), default=[])
 
     for name in ("contract-review", "plan", "evidence", "decision", "review", "approve", "show",
                  "export-evidence", "report"):
@@ -71,7 +72,8 @@ def _execute_project(args):
     if action == "create":
         return store.create(args.registry, project=project, client=args.client, sample=args.sample,
                             sample_version=args.version, authorization=args.authorization, requested=args.capability,
-                            analyst=args.analyst, reviewer=args.reviewer, approver=args.approver)
+                            analyst=args.analyst, reviewer=args.reviewer, approver=args.approver,
+                            standard_copies=parse_standard_copies(args.standard_copy))
     actor = args.actor
     if action == "contract-review":
         store.review_contract(project, actor, args.reason)

@@ -124,7 +124,7 @@ def test_scope_and_roles_are_project_bound(tmp_path, ready_registry):
         create(store, ready_registry, actors=("alice", "alice", "charlie"))
     create(store, EXAMPLE)
     create(store, ready_registry, project="P02", actors=("dan", "eva", "fred"))
-    with pytest.raises(ValueError, match="未就绪"):
+    with pytest.raises(ValueError, match="阻塞项"):
         store.review_contract("P01", "bob", "有未就绪能力")
     with pytest.raises(ValueError, match="不可访问"):
         store.review_contract("P02", "bob", "跨项目")

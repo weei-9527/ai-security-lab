@@ -25,7 +25,11 @@ asl project --db workspace/projects.sqlite plan P001 \
   --actor tester01 --cases workspace/cases.json
 ```
 
-能力编号、方法确认或验证、能力范围及授权引用须来自机构控制的记录。随库示例能力处于未确认状态，合同评审会指出阻塞。可用 `show` 查看能力快照、问题及当前状态。计划应覆盖合同中的全部能力，且仅限合同范围。`cases.json` 的用例格式如下。
+能力编号、方法确认或验证、能力范围及授权引用须来自机构控制的记录。随库示例能力处于未确认状态，合同评审会指出阻塞。可用 `show` 查看能力快照、问题及当前状态。
+
+采用 GB/T 45654-2025 能力时，在 `create` 中加入 `--standard-copy SOURCE_ID FILE` 核对登记的受控副本。项目冻结校验通过的来源引用和摘要。见 [受控标准与检测方法记录](CONTROLLED-METHOD-RECORDS.md)。
+
+计划应覆盖合同中的全部能力，且仅限合同范围。`cases.json` 的用例格式如下。
 
 ```json
 [

@@ -151,7 +151,7 @@ class ProjectStore:
         self._event(db, project, actor, action, detail)
 
     def create(self, registry, *, project, client, sample, sample_version, authorization,
-               requested, analyst, reviewer, approver):
+               requested, analyst, reviewer, approver, standard_copies=None):
         identifier(project, "项目编号")
         actors = (analyst, reviewer, approver)
         for actor in actors:
@@ -160,7 +160,7 @@ class ProjectStore:
             raise ValueError("检测、复核、批准人员必须各自独立")
         contract = build_contract(
             registry, project=project, client=client, sample=sample, sample_version=sample_version,
-            authorization=authorization, operator=analyst, requested=requested,
+            authorization=authorization, operator=analyst, requested=requested, standard_copies=standard_copies,
         )
         with self.transaction(write=True) as db:
             db.execute("INSERT INTO projects VALUES (?,?,'REQUESTED')", (project, encode(contract)))
@@ -176,7 +176,7 @@ class ProjectStore:
             self._state(record, "REQUESTED")
             contract = json.loads(record["contract"])
             if contract["status"] != "REVIEW_REQUIRED":
-                raise ValueError("合同包含未就绪方法、未声明范围或未登记能力")
+                raise ValueError("合同存在未解决的能力、方法、范围或受控副本阻塞项")
             self._transition(db, project, actor, "CONTRACT_REVIEWED", "CONTRACT_REVIEWED",
                              {"rationale": rationale})
 
