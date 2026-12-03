@@ -13,6 +13,7 @@ ASL_GID=$(id -g)
 export ASL_TLS_UID="$ASL_UID" ASL_TLS_GID="$ASL_GID"
 export ASL_SITE_HOST=localhost ASL_HTTPS_PORT=0 ASL_BIND_ADDR=127.0.0.1
 export ASL_IMAGE="$COMPOSE_PROJECT_NAME:local"
+export ASL_PROXY_IMAGE="$COMPOSE_PROJECT_NAME-proxy:local"
 export ASL_CONFIG_DIR="$PWD/examples"
 cleanup() {
   local status=$?

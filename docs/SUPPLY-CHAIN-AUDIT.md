@@ -38,4 +38,10 @@ Python 包版本与 `deploy/requirements.txt` 不一致、镜像 ID 不一致或
 
 Python 和 Caddy 镜像的项目许可证与各自镜像内的系统包、原生库和 Go 模块许可证分别复核。保留运行镜像内组件附带的许可及通知文件。清单里缺少许可证属性的组件需单独查验上游来源、版本和分发义务。[Python 许可](https://docs.python.org/3/license.html) · [Caddy 许可](https://github.com/caddyserver/caddy/blob/master/LICENSE)
 
+## 基础镜像的修复依据
+
+首次实际镜像审计在 Debian Bookworm 应用镜像中列出 SQLite 和 zlib 的严重记录。应用基础镜像升级为 Docker Hub 官方 Python 3.12 Debian Trixie 镜像，两个问题在 Debian Trixie 的安全追踪记录中为已修复。复核以升级后的镜像扫描为准。[SQLite 修复记录](https://security-tracker.debian.org/tracker/CVE-2025-7458) · [zlib 修复记录](https://security-tracker.debian.org/tracker/source-package/zlib)
+
+代理采用同一官方 Caddy 基础镜像，固定安装 Alpine v3.24 发布的 BusyBox 与 OpenSSL 修复包。Caddy 二进制内置 Go 模块的风险仍由实际镜像扫描和责任人员按使用范围核查。[Alpine 软件包库](https://pkgs.alpinelinux.org/packages?branch=v3.24&repo=main)
+
 机构验收记录至少应保存受测镜像 ID、软件清单、未决问题、影响判断、修复或风险接受依据、许可证审查结果和责任人员签批。重新构建或升级镜像后重新留存审计证据。[Trivy 镜像扫描](https://trivy.dev/docs/latest/target/container_image/) · [发布总验收清单](https://github.com/weei-9527/ai-security-lab/issues/12)

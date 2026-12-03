@@ -5,6 +5,7 @@
 !LICENSE
 !deploy/
 !deploy/requirements.txt
+!deploy/Dockerfile.proxy
 !src/
 !src/asl/
 !src/asl/**
