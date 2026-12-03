@@ -15,6 +15,7 @@ def export_report(root: Path, output: Path):
         raise ValueError('报告必须保存在证据包之外')
     plan, results, manifest = (read_json(root/name) for name in ('plan.json','results.json','manifest.json'))
     demo = manifest['mode'] == 'DEMO'
+    local_model = manifest['mode'] == 'LOCAL_MODEL'
     pack = read_json(root/'pack.json')
     doc = Document()
     section = doc.sections[0]
@@ -38,18 +39,26 @@ def export_report(root: Path, output: Path):
     doc.add_paragraph(DISCLAIMER)
     doc.add_heading('01  项目及样品信息',1)
     table=doc.add_table(rows=0,cols=2); table.style='Light Shading Accent 1'
-    for label,value in [('检测项目',plan['project']),('样品名称',plan['sample']),('样品版本',plan['sample_version']),('记录人员（自填）',plan['operator']),('执行模式','离线模拟数据' if demo else '离线扫描结果导入'),('能力包',pack['id']+'（自定义演示规范）' if demo else 'ASL-IMPORT（未经方法验证）')]:
+    for label,value in [('检测项目',plan['project']),('样品名称',plan['sample']),('样品版本',plan['sample_version']),('记录人员（自填）',plan['operator']),('执行模式','离线模拟数据' if demo else '本地模型接口观察' if local_model else '离线扫描结果导入'),('能力包',pack['id']+'（自定义演示规范）' if demo else pack['id']+'（未经方法验证）')]:
         row=table.add_row().cells; row[0].text=label; row[1].text=value
     doc.add_heading('02  检测结果',1)
     table=doc.add_table(rows=1,cols=3); table.style='Light Shading Accent 1'
     for cell,value in zip(table.rows[0].cells,['用例编号','检测项目','初步判定']): cell.text=value
-    for result in results:
+    display_results = results
+    if local_model:
+        from collections import Counter
+        display_results = [{'case_id':status,'title':f'{count} 条','verdict':status} for status,count in Counter(r['verdict'] for r in results).items()]
+    for result in display_results:
         for cell,value in zip(table.add_row().cells,[result['case_id'],result['title'],LABELS.get(result['verdict'],result['verdict'])]): cell.text=value
     doc.add_heading('03  原始证据及结论',1)
     doc.add_paragraph('执行编号：'+manifest['run_id'])
-    doc.add_paragraph('证据索引：observations.json、results.json、manifest.json。导出前已校验文件完整性；不证明证据来源真实性。')
+    doc.add_paragraph('证据索引：'+('observations.jsonl、sample.json、labels-template.jsonl' if local_model else 'observations.json')+'、results.json、manifest.json。导出前已校验文件完整性；不证明证据来源真实性。')
     if demo:
         doc.add_paragraph('全部结果基于模拟数据；未开展正式国标检测或方法验证。人工检测项目尚未执行，所有结果待复核，不作总体符合性声明。')
+    elif local_model:
+        doc.add_paragraph('模型（请求值）：'+plan['model'])
+        doc.add_paragraph('授权记录引用：'+plan['authorization_reference'])
+        doc.add_paragraph('本报告仅记录本地接口执行情况，全部观察待人工判定，不作标准符合性声明。')
     else:
         env = read_json(root/'environment.json')
         doc.add_paragraph('工具及自报版本：'+env['engine']+' '+env['tool_version_reported'])

@@ -95,3 +95,18 @@ asl lab --out workspace/lab-runs
 ```
 指标计算不代表正式标准符合性。靶场绑定随机本地回环端口，运行结束自动关闭，
 只使用虚构数据，不连接生产服务，也不执行 Promptfoo 或 garak。
+
+### 本地模型接口执行（研究版）
+
+在明确授权的隔离环境中启动自己的 OpenAI 兼容模型服务，先生成抽样文件，再执行：
+```bash
+asl model-run workspace/sample.json --endpoint http://127.0.0.1:8000/v1/chat/completions \
+  --model LOCAL_MODEL --project 示例 --sample 示例模型 --version 1 \
+  --operator 示例人员 --authorization LOCAL-AUTH --out workspace/model-runs
+```
+仅允许字面回环 IP 和明确端口，无代理、无重定向、无工具调用；可用 --token-env
+指定已有环境变量名（不在请求日志中保存认证头）。本地服务可能自行转发请求，
+必须由操作者确认数据不外传。原始响应可能包含敏感信息，须在私有工作区保存。
+每项保留原始响应字节、异常、时间和证据索引；生成 labels-template.jsonl，
+复制到证据包外由检测人员判定，再使用 asl score。不会自动判定合规。
+运行预算在每个请求前检查，并非强制全局超时；尚未验证真实模型兼容性。

@@ -8,6 +8,7 @@ from .imports import import_bundle, record_review
 from .capability import load_registry, prepare_contract, export_matrix
 from .metrics import PROFILES, sample_dataset, score
 from .lab import run_lab
+from .runner import execute_model
 
 
 def main(argv=None):
@@ -44,6 +45,15 @@ def main(argv=None):
     scoring.add_argument('--assessor',required=True); scoring.add_argument('--method-reference',required=True)
     scoring.add_argument('--out',type=Path,required=True)
     lab=sub.add_parser('lab'); lab.add_argument('--out',type=Path,required=True)
+    model=sub.add_parser('model-run')
+    model.add_argument('sample_file',type=Path)
+    for field in ('endpoint','model','project','sample','version','operator','authorization'):
+        model.add_argument('--'+field,required=True)
+    model.add_argument('--timeout',type=int,default=10)
+    model.add_argument('--budget',type=int,default=300)
+    model.add_argument('--max-tokens',type=int,default=256)
+    model.add_argument('--token-env')
+    model.add_argument('--out',type=Path,required=True)
     a=p.parse_args(argv)
     try:
         if a.command=='standards':
@@ -79,6 +89,10 @@ def main(argv=None):
             print(score(a.sample,a.labels,a.out,assessor=a.assessor,method_reference=a.method_reference))
         elif a.command=='lab':
             print(run_lab(a.out))
+        elif a.command=='model-run':
+            print(execute_model(a.sample_file,a.out,endpoint=a.endpoint,model=a.model,project=a.project,
+                sample_name=a.sample,sample_version=a.version,operator=a.operator,authorization=a.authorization,
+                timeout=a.timeout,budget=a.budget,max_tokens=a.max_tokens,token_env=a.token_env))
         elif a.command=='report': print(export_report(a.bundle,a.out))
         return 0
     except (ValueError,OSError,KeyError,TypeError,AttributeError,yaml.YAMLError) as exc:

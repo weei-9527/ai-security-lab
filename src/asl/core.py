@@ -108,6 +108,9 @@ def verify(root: Path):
         mode = (manifest.get('schema_version'), manifest.get('mode'))
         if mode == (2, 'IMPORT'):
             expected.add('raw-output.bin')
+        elif mode == (3, 'LOCAL_MODEL'):
+            expected.remove('observations.json')
+            expected.update({'observations.jsonl','labels-template.jsonl','sample.json'})
         elif mode != (1, 'DEMO'):
             return False
         return (set(manifest['files']) == expected
