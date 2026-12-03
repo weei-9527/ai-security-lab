@@ -1,11 +1,13 @@
 """Exercise the real HTTPS entrypoint against disposable synthetic account data."""
 import argparse
+import io
 import re
 import ssl
 from http.cookiejar import CookieJar
 from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPCookieProcessor, HTTPSHandler, ProxyHandler, Request, build_opener
+from zipfile import ZipFile
 
 DEMO_PASSWORD = "ASL synthetic deployment test only"
 
@@ -15,6 +17,7 @@ def main():
     parser.add_argument("url")
     parser.add_argument("certificate")
     parser.add_argument("--existing", action="store_true")
+    parser.add_argument("--synthetic-run-id")
     args = parser.parse_args()
     target = urlsplit(args.url)
     if target.scheme != "https" or target.hostname != "localhost" or not target.port or target.username:
@@ -51,6 +54,14 @@ def main():
     code, content, _ = request("/projects/CI-PROJECT")
     assert code == 200 and "合成委托方" in content and "方法未就绪" in content
     assert request("/projects/CI-PROJECT/approve", {"csrf": csrf("/projects/CI-PROJECT"), "reason": "越权测试"})[0] == 403
+    if args.synthetic_run_id:
+        assert re.fullmatch(r"ASL-[0-9a-f]{32}", args.synthetic_run_id)
+        code, body, _ = request("/projects/CI-EVIDENCE")
+        assert code == 200 and "raw-output.bin#record=1" in body
+        with client.open(args.url + "/projects/CI-EVIDENCE/runs/" + args.synthetic_run_id, timeout=10) as response:
+            assert response.headers["Content-Type"] == "application/zip"
+            with ZipFile(io.BytesIO(response.read())) as archive:
+                assert archive.read("raw-output.bin") == b'{"results":{"results":[{"success":false}]}}'
     print("HTTPS、登录、项目隔离和合成委托验证通过")
 
 

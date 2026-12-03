@@ -12,6 +12,7 @@ from .lab import run_lab
 from .runner import execute_model
 from .assessment import score_run
 from .project_cli import add_project_parser, run_project
+from .run_archive import package_run
 
 
 def main(argv=None):
@@ -83,6 +84,9 @@ def main(argv=None):
     account_set = account_actions.add_parser('set')
     account_set.add_argument('username')
     account_set.add_argument('--may-create', action='store_true')
+    package = sub.add_parser('pack-run', help='打包已完成的离线执行原件')
+    package.add_argument('bundle', type=Path)
+    package.add_argument('--out', type=Path, required=True)
     add_project_parser(sub)
     a=p.parse_args(argv)
     try:
@@ -140,6 +144,7 @@ def main(argv=None):
         elif a.command=='score-run':
             print(score_run(a.bundle,a.labels,a.out,assessor=a.assessor,method_reference=a.method_reference))
         elif a.command=='report': print(export_report(a.bundle,a.out))
+        elif a.command=='pack-run': print(package_run(a.bundle, a.out))
         elif a.command=='web-account':
             try:
                 from .web_auth import manage_accounts

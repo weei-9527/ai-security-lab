@@ -20,7 +20,7 @@ STATES = {
 }
 EVENTS = {"CONTRACT_REVIEWED": "合同评审", "REVIEW_RETURNED": "技术复核退回",
           "REVIEW_ACCEPTED": "技术复核接受", "RECORD_APPROVED": "项目记录批准"}
-OBSERVATIONS = {"OBSERVED": "已观察", "NOT_TESTED": "未检测", "ERROR": "执行异常"}
+OBSERVATIONS = {"OBSERVED": "已观察", "NOT_TESTED": "未检测", "ERROR": "执行异常", "UNKNOWN": "未知"}
 PROFILE = {"title": "人工智能检测项目记录", "institution": "", "report_reference": ""}
 XML_CONTROLS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
 
@@ -126,7 +126,12 @@ def render_project(snapshot, profile=None):
         _field(doc, "用例和状态", f'{evidence["case_id"]} / {state}', keep_next=True)
         _field(doc, "记录来源", evidence["source"], keep_next=True)
         _field(doc, "记录人员和时间", f'{evidence["actor"]} / {evidence["recorded_at"]}', keep_next=True)
+        if execution := evidence.get("execution"):
+            _field(doc, "观察引用", f'{execution["observation_id"]} / {execution["reference"]}', keep_next=True)
         _field(doc, "SHA-256", evidence["sha256"])
+    for run in snapshot.get("runs", []):
+        _field(doc, "执行原件归档", run["id"], keep_next=True)
+        _field(doc, "归档 SHA-256", run["archive_sha256"])
 
     doc.add_heading("复核及批准", 1)
     if snapshot["state"] != "APPROVED":

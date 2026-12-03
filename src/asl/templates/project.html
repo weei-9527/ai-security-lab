@@ -78,11 +78,22 @@
     {% else %}<p>待判定</p>{% endif %}
     <ul class="file-list">
     {% for entry in record.evidence | selectattr('case_id', 'equalto', case.id) %}
-      <li><a href="{{ url_for('download_evidence', project=record.id, case=case.id, evidence_id=entry.id) }}">{{ entry.source }}</a>
+      <li>{% if entry.execution %}
+      <a href="{{ url_for('download_run', project=record.id, run_id=entry.execution.run_id) }}">{{ entry.source }}</a>
+      <small>{{ entry.execution.observation_id }} · {{ entry.execution.reference }}</small>
+      {% else %}<a href="{{ url_for('download_evidence', project=record.id, case=case.id, evidence_id=entry.id) }}">{{ entry.source }}</a>{% endif %}
       <span>{{ observations[entry.observation] }}</span><small>{{ entry.id }}</small></li>
     {% endfor %}
     </ul>
     {% if role == "analyst" and record.state == "IN_PROGRESS" %}
+      <details><summary>关联执行原件</summary>
+        <form enctype="multipart/form-data" method="post" action="{{ url_for('update_project', project=record.id, operation='execution-evidence') }}">
+          {{ csrf() }}<input type="hidden" name="case" value="{{ case.id }}">
+          <label>执行原件 ZIP<input type="file" name="bundle" accept=".zip" required></label>
+          <label>原件中的观察编号<input name="observation_id" maxlength="4000" required></label>
+          <button type="submit">核对范围并关联</button>
+        </form>
+      </details>
       <details><summary>上传原始记录</summary>
         <form enctype="multipart/form-data" method="post" action="{{ url_for('update_project', project=record.id, operation='evidence') }}">
           {{ csrf() }}<input type="hidden" name="case" value="{{ case.id }}">

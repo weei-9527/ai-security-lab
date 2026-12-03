@@ -22,7 +22,11 @@ def now():
 
 
 def digest(path: Path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    sha = hashlib.sha256()
+    with path.open('rb') as stream:
+        for chunk in iter(lambda: stream.read(512 * 1024), b''):
+            sha.update(chunk)
+    return sha.hexdigest()
 
 
 def write_json(path: Path, obj):

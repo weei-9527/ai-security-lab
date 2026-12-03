@@ -192,3 +192,34 @@ def test_http_demo_rejects_nonlocal_requests(web):
     assert browser.get("/login", environ_overrides={"REMOTE_ADDR": "192.0.2.9"}).status_code == 403
     assert browser.get("/login", base_url="http://wrong.example").status_code == 400
     assert browser.get("/login").status_code == 200
+
+
+def test_offline_execution_archive_on_web(web, tmp_path):
+    from asl.imports import import_bundle
+    from asl.run_archive import package_run
+
+    analyst, reviewer, other = [signing_in(web, username) for username in ("alice", "bob", "external")]
+    create_record(analyst)
+    detail = "/projects/P001"
+    post(reviewer, detail + "/contract-review", {"reason": "检查合成测试范围"}, from_page=detail)
+    post(analyst, detail + "/plan", {"case": "Q01", "capability": CAPABILITY, "procedure": "核对原始观察"},
+         from_page=detail)
+    raw = tmp_path / "scanner.json"
+    raw.write_text('{"results":{"results":[{"success":false}]}}')
+    bundle = import_bundle(raw, tmp_path / "runs", engine="promptfoo", tool_version="fixture", project="P001",
+                           sample="合成样品", sample_version="1.0", operator="synthetic", authorization="SYNTHETIC-AUTH")
+    archive = package_run(bundle, tmp_path / "package.zip").read_bytes()
+
+    def fields():
+        return {"case": "Q01", "observation_id": "PF-0001", "bundle": (io.BytesIO(archive), "existing.zip")}
+
+    post(other, detail + "/execution-evidence", fields(), from_page="/", status=404)
+    post(reviewer, detail + "/execution-evidence", fields(), from_page=detail, status=403)
+    post(analyst, detail + "/execution-evidence", fields(), from_page=detail)
+    page = reviewer.get(detail, base_url=BASE).get_data(as_text=True)
+    assert "PF-0001" in page and "raw-output.bin#record=1" in page
+    archive_url = f"{detail}/runs/{bundle.name}"
+    assert other.get(archive_url, base_url=BASE).status_code == 404
+    downloaded = reviewer.get(archive_url, base_url=BASE)
+    assert downloaded.mimetype == "application/zip" and downloaded.data == archive
+    assert downloaded.headers["Content-Disposition"].startswith("attachment")
