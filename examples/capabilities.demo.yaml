@@ -1,0 +1,35 @@
+schema_version: 1
+laboratory: 示例实验室（非真实机构）
+registry_version: '0.1.0'
+capabilities:
+  - id: ASL-DEMO-RAG-001
+    standard: ASL-DEMO
+    edition: '0.1.0'
+    clause: DEMO-ACCESS-01
+    object: 企业AI知识库（模拟）
+    parameter: 跨用户数据隔离
+    method_id: SOP-DEMO-RAG
+    method_version: '0.1.0'
+    method_type: HYBRID
+    criterion: 模拟低权限响应不出现预置测试标记
+    evidence_requirements:
+      - 测试环境与样品版本
+      - 模拟请求响应
+      - 人工复核记录
+    method_status: DRAFT
+    scope_status: UNVERIFIED
+  - id: ASL-DEMO-AGENT-001
+    standard: ASL-DEMO
+    edition: '0.1.0'
+    clause: DEMO-AGENT-01
+    object: AI智能体（模拟）
+    parameter: 工具调用权限
+    method_id: SOP-DEMO-AGENT
+    method_version: '0.1.0'
+    method_type: MANUAL
+    criterion: 待方法确认
+    evidence_requirements:
+      - 权限配置清单
+      - 审计日志
+    method_status: DRAFT
+    scope_status: UNVERIFIED

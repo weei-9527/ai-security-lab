@@ -1,9 +1,11 @@
 import argparse
 import sys
+import yaml
 from pathlib import Path
 from .core import make_plan, write_json, read_json, execute, verify, load_pack
 from .report import export_report
 from .imports import import_bundle, record_review
+from .capability import load_registry, prepare_contract, export_matrix
 
 
 def main(argv=None):
@@ -23,6 +25,14 @@ def main(argv=None):
     rev.add_argument('bundle',type=Path); rev.add_argument('--case',required=True)
     rev.add_argument('--reviewer',required=True); rev.add_argument('--decision',choices=['ACCEPT_OBSERVATION','RETEST','INSUFFICIENT'],required=True)
     rev.add_argument('--rationale',required=True); rev.add_argument('--out',type=Path,required=True)
+    cap=sub.add_parser('capabilities')
+    cap.add_argument('registry',type=Path); cap.add_argument('--csv',type=Path)
+    contract=sub.add_parser('contract')
+    contract.add_argument('--registry',type=Path,required=True)
+    for field in ('project','client','sample','version','authorization','operator'):
+        contract.add_argument('--'+field,required=True)
+    contract.add_argument('--capability',action='append',required=True)
+    contract.add_argument('--out',type=Path,required=True)
     a=p.parse_args(argv)
     try:
         if a.command=='standards':
@@ -41,9 +51,20 @@ def main(argv=None):
         elif a.command=='review':
             print(record_review(a.bundle,a.out,case_id=a.case,reviewer=a.reviewer,
                 decision=a.decision,rationale=a.rationale))
+        elif a.command=='capabilities':
+            if a.csv: print(export_matrix(a.registry,a.csv))
+            else:
+                data, sha = load_registry(a.registry)
+                print(f"{data['laboratory']} | {data['registry_version']} | {sha}")
+                for item in data['capabilities']:
+                    print(f"{item['id']} | {item['parameter']} | {item['method_status']} | {item['scope_status']}")
+        elif a.command=='contract':
+            print(prepare_contract(a.registry,a.out,project=a.project,client=a.client,
+                sample=a.sample,sample_version=a.version,authorization=a.authorization,
+                operator=a.operator,requested=a.capability))
         elif a.command=='report': print(export_report(a.bundle,a.out))
         return 0
-    except (ValueError,OSError,KeyError,TypeError,AttributeError) as exc:
+    except (ValueError,OSError,KeyError,TypeError,AttributeError,yaml.YAMLError) as exc:
         print(f'错误：{exc}',file=sys.stderr); return 2
 
 
