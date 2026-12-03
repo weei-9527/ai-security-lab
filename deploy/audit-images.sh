@@ -34,16 +34,18 @@ asl_trivy_run=(docker run --rm --read-only --cap-drop ALL --security-opt no-new-
 cp "$asl_audit_stage/cache/db/metadata.json" "$asl_audit_output/vulnerability-db.json"
 
 scan_image() {
-  local label="$1" image="$2" image_id="$3"
+  local label="$1" image="$2"
   local input="$asl_audit_stage/image.tar"
   docker save --output "$input" "$image"
-  python3 - "$input" "$image_id" <<'PY' > "$asl_audit_output/$label.image.json"
+  docker image inspect "$image" > "$asl_audit_stage/inspect.json"
+  python3 - "$input" "$asl_audit_stage/inspect.json" <<'PY' > "$asl_audit_output/$label.image.json"
 import json
 import sys
 from pathlib import Path
 sys.path.insert(0, "deploy")
 from summarize_audit import saved_image_identity
-print(json.dumps(saved_image_identity(Path(sys.argv[1]), sys.argv[2]), sort_keys=True))
+image, = json.loads(Path(sys.argv[2]).read_text())
+print(json.dumps(saved_image_identity(Path(sys.argv[1]), image), sort_keys=True))
 PY
   local offline=("${asl_trivy_run[@]}" --network none
     --mount "type=bind,src=$input,dst=/input/image.tar,readonly"
@@ -54,8 +56,8 @@ PY
   "${offline[@]}" --scanners vuln,license --format json --output "/output/$label.scan.json"
   rm -- "$input"
 }
-scan_image web "$asl_audit_web" "$asl_web_id"
-scan_image proxy "$asl_audit_proxy" "$asl_proxy_id"
+scan_image web "$asl_audit_web"
+scan_image proxy "$asl_audit_proxy"
 
 python3 deploy/summarize_audit.py "$asl_audit_output" deploy/requirements.txt \
   --commit "$(git rev-parse HEAD)" --scanner "$asl_trivy_image" \

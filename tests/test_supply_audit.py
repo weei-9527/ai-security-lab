@@ -34,7 +34,8 @@ def report(tmp_path, *, web_id="sha256:web", proxy_id="sha256:proxy"):
         vulnerabilities = [{"VulnerabilityID": "SYNTHETIC-001", "PkgName": "fixture", "InstalledVersion": "1",
                             "FixedVersion": "2", "Severity": "HIGH"}] if label == "web" else []
         store(tmp_path / f"{label}.image.json", {
-            "image_id": image_id, "diff_ids": LAYERS, "archive_sha256": "synthetic",
+            "image_id": image_id, "archive_config_id": "config-digest",
+            "diff_ids": LAYERS, "archive_sha256": "synthetic",
         })
         store(tmp_path / f"{label}.scan.json", {
             "Metadata": {"ImageID": "scanner-container-config", "DiffIDs": LAYERS, "OS": {"Family": "fixture"}},
@@ -95,17 +96,22 @@ def test_incomplete_audit_evidence_is_rejected(tmp_path, failure, message):
 
 
 def test_docker_export_binds_exact_config_and_rootfs(tmp_path):
-    config = json.dumps({"rootfs": {"diff_ids": LAYERS}}).encode()
+    config = json.dumps({"rootfs": {"diff_ids": LAYERS}, "os": "linux", "architecture": "amd64",
+                         "config": {"Cmd": ["web"], "Entrypoint": []}}).encode()
     source = tmp_path / "image.tar"
     with tarfile.open(source, mode="w") as image:
         for name, payload in (("config.json", config), ("manifest.json", b'[{"Config":"config.json"}]')):
             info = tarfile.TarInfo(name)
             info.size = len(payload)
             image.addfile(info, io.BytesIO(payload))
-    image_id = "sha256:" + hashlib.sha256(config).hexdigest()
-    assert saved_image_identity(source, image_id) == {
-        "image_id": image_id, "diff_ids": LAYERS,
+    image = {"Id": "platform-index-digest", "RootFS": {"Layers": LAYERS},
+             "Os": "linux", "Architecture": "amd64", "Config": {"Cmd": ["web"], "Entrypoint": None}}
+    assert saved_image_identity(source, image) == {
+        "image_id": image["Id"], "diff_ids": LAYERS,
+        "archive_config_id": "sha256:" + hashlib.sha256(config).hexdigest(),
         "archive_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
     }
-    with pytest.raises(ValueError, match="原始配置摘要"):
-        saved_image_identity(source, "sha256:" + "b" * 64)
+    with pytest.raises(ValueError, match="文件系统层"):
+        saved_image_identity(source, image | {"RootFS": {"Layers": []}})
+    with pytest.raises(ValueError, match="配置字段.*Cmd"):
+        saved_image_identity(source, image | {"Config": {"Cmd": ["other"]}})

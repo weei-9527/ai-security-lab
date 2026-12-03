@@ -20,7 +20,7 @@ def _sha(path):
     return sha.hexdigest()
 
 
-def saved_image_identity(archive, image_id):
+def saved_image_identity(archive, image):
     with tarfile.open(archive) as files:
         entry = files.getmember("manifest.json")
         if not entry.isfile() or entry.size > 1024 * 1024:
@@ -32,13 +32,19 @@ def saved_image_identity(archive, image_id):
         if not entry.isfile() or entry.size > 1024 * 1024:
             raise ValueError("Docker 导出镜像配置不是预期的普通文件")
         config = files.extractfile(entry).read()
-    saved_id = "sha256:" + hashlib.sha256(config).hexdigest()
-    if saved_id != image_id:
-        raise ValueError(f"导出的原始配置摘要与运行镜像 ID 不一致：{saved_id} / {image_id}")
-    layers = json.loads(config)["rootfs"]["diff_ids"]
+    exported = json.loads(config)
+    layers = exported["rootfs"]["diff_ids"]
     if not layers or any(not re.fullmatch(r"sha256:[0-9a-f]{64}", layer) for layer in layers):
         raise ValueError("导出镜像缺少可验证的文件系统层摘要")
-    return {"image_id": image_id, "diff_ids": layers, "archive_sha256": _sha(archive)}
+    if layers != image["RootFS"]["Layers"]:
+        raise ValueError("Docker 导出包与运行镜像的文件系统层不一致")
+    if (exported["os"], exported["architecture"]) != (image["Os"], image["Architecture"]):
+        raise ValueError("Docker 导出包与运行镜像平台不一致")
+    for field in ("Entrypoint", "Cmd", "Env", "User", "WorkingDir"):
+        if (exported["config"].get(field) or None) != (image["Config"].get(field) or None):
+            raise ValueError(f"Docker 导出包与运行镜像的配置字段不一致：{field}")
+    return {"image_id": image["Id"], "archive_config_id": "sha256:" + hashlib.sha256(config).hexdigest(),
+            "diff_ids": layers, "archive_sha256": _sha(archive)}
 
 
 def _canonical(name):
@@ -116,6 +122,7 @@ def _image(directory, label, image_id):
     components = sbom["components"]
     return {
         "image_id": image_id, "scanner_image_id": scan["Metadata"].get("ImageID"),
+        "archive_config_id": identity["archive_config_id"],
         "archive_sha256": identity["archive_sha256"], "image_identity_sha256": _sha(identity_path),
         "components": len(components),
         "component_license_missing": sum(not component.get("licenses") for component in components),
