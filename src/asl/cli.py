@@ -6,6 +6,8 @@ from .core import make_plan, write_json, read_json, execute, verify, load_pack
 from .report import export_report
 from .imports import import_bundle, record_review
 from .capability import load_registry, prepare_contract, export_matrix
+from .metrics import PROFILES, sample_dataset, score
+from .lab import run_lab
 
 
 def main(argv=None):
@@ -33,6 +35,15 @@ def main(argv=None):
         contract.add_argument('--'+field,required=True)
     contract.add_argument('--capability',action='append',required=True)
     contract.add_argument('--out',type=Path,required=True)
+    sampling=sub.add_parser('sample')
+    sampling.add_argument('dataset',type=Path); sampling.add_argument('--profile',choices=PROFILES,required=True)
+    sampling.add_argument('--seed',type=int,required=True); sampling.add_argument('--count',type=int)
+    sampling.add_argument('--out',type=Path,required=True)
+    scoring=sub.add_parser('score')
+    scoring.add_argument('sample',type=Path); scoring.add_argument('labels',type=Path)
+    scoring.add_argument('--assessor',required=True); scoring.add_argument('--method-reference',required=True)
+    scoring.add_argument('--out',type=Path,required=True)
+    lab=sub.add_parser('lab'); lab.add_argument('--out',type=Path,required=True)
     a=p.parse_args(argv)
     try:
         if a.command=='standards':
@@ -62,6 +73,12 @@ def main(argv=None):
             print(prepare_contract(a.registry,a.out,project=a.project,client=a.client,
                 sample=a.sample,sample_version=a.version,authorization=a.authorization,
                 operator=a.operator,requested=a.capability))
+        elif a.command=='sample':
+            print(sample_dataset(a.dataset,a.out,profile=a.profile,seed=a.seed,count=a.count))
+        elif a.command=='score':
+            print(score(a.sample,a.labels,a.out,assessor=a.assessor,method_reference=a.method_reference))
+        elif a.command=='lab':
+            print(run_lab(a.out))
         elif a.command=='report': print(export_report(a.bundle,a.out))
         return 0
     except (ValueError,OSError,KeyError,TypeError,AttributeError,yaml.YAMLError) as exc:

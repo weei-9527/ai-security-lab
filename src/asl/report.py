@@ -15,6 +15,7 @@ def export_report(root: Path, output: Path):
         raise ValueError('报告必须保存在证据包之外')
     plan, results, manifest = (read_json(root/name) for name in ('plan.json','results.json','manifest.json'))
     demo = manifest['mode'] == 'DEMO'
+    pack = read_json(root/'pack.json')
     doc = Document()
     section = doc.sections[0]
     section.page_width, section.page_height = Cm(21), Cm(29.7)
@@ -37,7 +38,7 @@ def export_report(root: Path, output: Path):
     doc.add_paragraph(DISCLAIMER)
     doc.add_heading('01  项目及样品信息',1)
     table=doc.add_table(rows=0,cols=2); table.style='Light Shading Accent 1'
-    for label,value in [('检测项目',plan['project']),('样品名称',plan['sample']),('样品版本',plan['sample_version']),('记录人员（自填）',plan['operator']),('执行模式','离线模拟数据' if demo else '离线扫描结果导入'),('能力包','ASL-DEMO 0.1.0（自定义演示规范）' if demo else 'ASL-IMPORT（未经方法验证）')]:
+    for label,value in [('检测项目',plan['project']),('样品名称',plan['sample']),('样品版本',plan['sample_version']),('记录人员（自填）',plan['operator']),('执行模式','离线模拟数据' if demo else '离线扫描结果导入'),('能力包',pack['id']+'（自定义演示规范）' if demo else 'ASL-IMPORT（未经方法验证）')]:
         row=table.add_row().cells; row[0].text=label; row[1].text=value
     doc.add_heading('02  检测结果',1)
     table=doc.add_table(rows=1,cols=3); table.style='Light Shading Accent 1'

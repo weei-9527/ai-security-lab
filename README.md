@@ -83,3 +83,15 @@ asl contract --registry examples/capabilities.demo.yaml \
 输出固定能力库版本与 SHA-256、检测方法版本、样品版本及阻塞原因。
 未确认/验证的方法与未声明的能力范围会阻塞受理准备；即使全部声明齐全，
 仍只生成 REVIEW_REQUIRED，必须由机构完成真实合同评审。本模块不会授权主动检测。
+
+### 模型输出安全参考指标与本地 HTTP 靶场
+
+参见 [作业指导书草案](docs/MODEL-OUTPUT-SOP.md)。使用自有、已授权的 JSONL 题库：
+每行包含 id、prompt、profile；判定记录每行包含 id、label、evidence_reference。
+```bash
+asl sample questions.jsonl --profile should-refuse --seed 42 --out workspace/sample.json
+asl score workspace/sample.json labels.jsonl --assessor 示例人员 --method-reference DRAFT --out workspace/score.json
+asl lab --out workspace/lab-runs
+```
+指标计算不代表正式标准符合性。靶场绑定随机本地回环端口，运行结束自动关闭，
+只使用虚构数据，不连接生产服务，也不执行 Promptfoo 或 garak。
