@@ -44,6 +44,6 @@ Python 和 Caddy 镜像的项目许可证与各自镜像内的系统包、原生
 
 代理采用同一官方 Caddy 基础镜像，固定安装 Alpine v3.24 发布的 BusyBox 与 OpenSSL 修复包。Caddy 二进制内置 Go 模块的风险仍由实际镜像扫描和责任人员按使用范围核查。[Alpine 软件包库](https://pkgs.alpinelinux.org/packages?branch=v3.24&repo=main)
 
-应用镜像固定安装 Debian 已修复的 `libzstd1=1.5.7+dfsg-1+deb13u1`。代理使用固定摘要的官方构建镜像重建 Caddy v2.11.4，采用 `golang.org/x/net` v0.62.0。构建检查二进制实际记录的模块版本，并在 `/usr/share/doc/asl-proxy` 保留 Caddy 与该 Go 模块的上游许可文件。容器演练复验 HTTPS、恢复和镜像扫描。新版扫描进一步涉及 Go 标准库、go-jose v4、Klauspost Compress 和 gRPC。构建使用固定摘要的 Go 1.26.11 工具链及已发布的修复版模块，保留实际二进制构建信息和更新组件的许可文件。[Debian 修复记录](https://security-tracker.debian.org/tracker/CVE-2026-124851) · [官方 xcaddy 构建说明](https://github.com/caddyserver/xcaddy#custom-builds)
+应用镜像固定安装 Debian 已修复的 `libzstd1=1.5.7+dfsg-1+deb13u1`。代理使用固定摘要的官方镜像与 Go 1.26.11 工具链重建 Caddy v2.11.9。该 Caddy 版本发布了上游安全修复。代理构建采用 Smallstep 已合并的 go-jose v4 迁移提交 `6d5a251fbe01`，Go 模块锁定为该提交的伪版本，待包含迁移的正式版本发布后复核。构建拒绝链接 go-jose v3，并检查实际链接的 go-jose v4、gRPC、Klauspost Compress、`x/net` 等版本。在 `/usr/share/doc/asl-proxy` 保留二进制构建信息和上述组件的上游许可文件。[Debian 修复记录](https://security-tracker.debian.org/tracker/CVE-2026-124851) · [Caddy v2.11.9](https://github.com/caddyserver/caddy/releases/tag/v2.11.9) · [Smallstep 迁移提交](https://github.com/smallstep/certificates/pull/2848)
 
 机构验收记录至少应保存受测镜像 ID、软件清单、未决问题、影响判断、修复或风险接受依据、许可证审查结果和责任人员签批。重新构建或升级镜像后重新留存审计证据。[Trivy 镜像扫描](https://trivy.dev/docs/latest/target/container_image/) · [发布总验收清单](https://github.com/weei-9527/ai-security-lab/issues/12)

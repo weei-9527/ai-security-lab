@@ -1,12 +1,10 @@
 FROM golang:1.26-alpine@sha256:ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab AS toolchain
-FROM caddy:2.11.4-builder-alpine@sha256:0aa610043dab5da82ad0a0268e46bb852785e6f5160f12f1c6fe3f42903d7e1b AS build
+FROM caddy:2.11.9-builder-alpine@sha256:86e132d1d6db8850352b2dbc15f82a4cb25363ac305ee41e11405873e5931f37 AS build
 COPY --from=toolchain /usr/local/go /opt/asl-go
 ENV PATH=/opt/asl-go/bin:$PATH GOROOT=/opt/asl-go
-RUN GOTOOLCHAIN=local CGO_ENABLED=0 XCADDY_SETCAP=0 xcaddy build v2.11.4 --output /tmp/caddy-patched \
-    --replace golang.org/x/net=golang.org/x/net@v0.62.0 \
-    --replace github.com/go-jose/go-jose/v4=github.com/go-jose/go-jose/v4@v4.1.6 \
-    --replace github.com/klauspost/compress=github.com/klauspost/compress@v1.18.7 \
-    --replace google.golang.org/grpc=google.golang.org/grpc@v1.83.2 \
+# Smallstep PR #2848 migrates the bundled CA from the unpatched go-jose v3 line.
+RUN GOTOOLCHAIN=local CGO_ENABLED=0 XCADDY_SETCAP=0 xcaddy build v2.11.9 --output /tmp/caddy-patched \
+    --replace github.com/smallstep/certificates=github.com/smallstep/certificates@v0.30.3-0.20261105213751-6d5a251fbe01 \
     && asl_capabilities=$(getcap /tmp/caddy-patched) \
     && test -z "$asl_capabilities"
 RUN asl_go_cache=$(go env GOMODCACHE) \
@@ -14,12 +12,16 @@ RUN asl_go_cache=$(go env GOMODCACHE) \
     && cp /opt/asl-go/LICENSE /tmp/asl-proxy-notices/go/ \
     && go version -m /tmp/caddy-patched > /tmp/asl-proxy-notices/build-info.txt \
     && grep -Eq '/tmp/caddy-patched: go1\.26\.11$' /tmp/asl-proxy-notices/build-info.txt \
+    && ! awk '$2 == "github.com/go-jose/go-jose/v3" {found=1} END {exit !found}' \
+        /tmp/asl-proxy-notices/build-info.txt \
     && for spec in \
-        github.com/caddyserver/caddy/v2@v2.11.4 \
+        github.com/caddyserver/caddy/v2@v2.11.9 \
+        github.com/smallstep/certificates@v0.30.3-0.20261105213751-6d5a251fbe01 \
+        go.step.sm/crypto@v0.92.0 \
         golang.org/x/net@v0.62.0 \
-        github.com/go-jose/go-jose/v4@v4.1.6 \
-        github.com/klauspost/compress@v1.18.7 \
-        google.golang.org/grpc@v1.83.2; do \
+        github.com/go-jose/go-jose/v4@v4.1.9 \
+        github.com/klauspost/compress@v1.20.1 \
+        google.golang.org/grpc@v1.85.0; do \
         asl_module=${spec%@*}; asl_version=${spec##*@}; \
         awk -v module="$asl_module" -v version="$asl_version" \
             '($1 == "dep" || $1 == "=>") && $2 == module && $3 == version {found=1} END {exit !found}' \
@@ -28,7 +30,7 @@ RUN asl_go_cache=$(go env GOMODCACHE) \
         && cp "$asl_go_cache/$spec/LICENSE" "/tmp/asl-proxy-notices/$spec/" || exit 1; \
     done
 
-FROM caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
 RUN apk add --no-cache --upgrade --repository https://dl-cdn.alpinelinux.org/alpine/v3.24/main \
     busybox=1.37.0-r32 \
     busybox-binsh=1.37.0-r32 \
