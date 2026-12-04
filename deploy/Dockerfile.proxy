@@ -1,8 +1,10 @@
 FROM caddy:2.11.4-builder-alpine@sha256:0aa610043dab5da82ad0a0268e46bb852785e6f5160f12f1c6fe3f42903d7e1b AS build
-RUN GOTOOLCHAIN=local CGO_ENABLED=0 xcaddy build v2.11.4 --output /tmp/caddy-patched \
+RUN GOTOOLCHAIN=local CGO_ENABLED=0 XCADDY_SETCAP=0 xcaddy build v2.11.4 --output /tmp/caddy-patched \
     --replace golang.org/x/net=golang.org/x/net@v0.62.0 \
     && go version -m /tmp/caddy-patched \
-        | grep -Eq '^[[:space:]]*(dep|=>)[[:space:]]+golang.org/x/net[[:space:]]+v0\.62\.0([[:space:]]|$)'
+        | grep -Eq '^[[:space:]]*(dep|=>)[[:space:]]+golang.org/x/net[[:space:]]+v0\.62\.0([[:space:]]|$)' \
+    && asl_capabilities=$(getcap /tmp/caddy-patched) \
+    && test -z "$asl_capabilities"
 RUN asl_go_cache=$(go env GOMODCACHE) \
     && mkdir -p /tmp/asl-proxy-notices/caddy /tmp/asl-proxy-notices/golang-x-net \
     && cp "$asl_go_cache/github.com/caddyserver/caddy/v2@v2.11.4/LICENSE" /tmp/asl-proxy-notices/caddy/ \
