@@ -94,6 +94,8 @@ def render_project(snapshot, profile=None):
     _field(doc, "委托方", contract["client"])
     _field(doc, "样品及版本", f'{contract["sample"]} / {contract["sample_version"]}')
     _field(doc, "授权引用", contract["authorization_reference"])
+    if contract.get("authorization_scope"):
+        _field(doc, "授权检测范围", contract["authorization_scope"])
     _field(doc, "项目状态", STATES[snapshot["state"]])
 
     doc.add_heading("检测计划与逐题判定", 1)

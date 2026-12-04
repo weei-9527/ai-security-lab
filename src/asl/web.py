@@ -8,7 +8,7 @@ import os
 import secrets
 import sqlite3
 import tempfile
-from datetime import timedelta
+from datetime import date, timedelta
 from io import BytesIO
 from pathlib import Path
 
@@ -26,14 +26,14 @@ ROLES = {"analyst": "检测人员", "reviewer": "复核人员", "approver": "批
 ACTIONS = {
     "contract-review": "reviewer", "plan": "analyst", "evidence": "analyst",
     "decision": "analyst", "review": "reviewer", "approve": "approver",
-    "execution-evidence": "analyst",
+    "execution-evidence": "analyst", "submit-review": "analyst",
 }
 RECORD_STATES = {"OBSERVED": "已观察", "NOT_TESTED": "未测", "ERROR": "执行异常", "UNKNOWN": "未知"}
 EVENTS = {
     "REQUEST_CREATED": "登记委托", "CONTRACT_REVIEWED": "合同评审", "PLAN_FROZEN": "冻结检测计划",
     "EVIDENCE_ADDED": "纳入原始记录", "DECISION_RECORDED": "保存逐题判定",
     "REVIEW_RETURNED": "退回技术复核", "REVIEW_ACCEPTED": "完成技术复核", "RECORD_APPROVED": "批准项目记录",
-    "EXECUTION_EVIDENCE_LINKED": "关联执行原件",
+    "EXECUTION_EVIDENCE_LINKED": "关联执行原件", "REVIEW_SUBMITTED": "提交复核",
 }
 CONTRACT_BLOCKERS = {
     "CAPABILITY_NOT_REGISTERED": "能力未登记", "METHOD_NOT_READY": "方法未就绪",
@@ -41,6 +41,20 @@ CONTRACT_BLOCKERS = {
     "STANDARD_COPY_NOT_VERIFIED": "受控标准副本未校验",
 }
 REPORT_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+
+def _suggested_cases(contract):
+    cases = []
+    for index, item in enumerate(contract["items"], 1):
+        method = item["capability_snapshot"]
+        if method:
+            cases.append({
+                "id": f"Q{index:03}",
+                "capability_id": item["capability_id"],
+                "procedure": f"按 {method['method_id']}（{method['method_version']}）核对"
+                             f"「{method['parameter']}」，并保存要求的原始记录。",
+            })
+    return cases
 
 
 def _env_settings():
@@ -217,17 +231,25 @@ def create_app(config=None):
         actor = g.user["username"]
         people = [username for username in accounts.enabled_people() if username != actor]
         if request.method == "GET":
-            return render_template("create.html", capabilities=capabilities, people=people)
+            suggested_project = f"ASL-{date.today():%Y%m%d}-{secrets.token_hex(3)}"
+            return render_template("create.html", capabilities=capabilities, people=people,
+                                   suggested_project=suggested_project)
         form = request.form
         reviewer, approver = form.get("reviewer"), form.get("approver")
         try:
             if reviewer not in people or approver not in people:
                 raise ValueError("复核和批准人员须为已启用的其他账号")
+            required = {"project": "项目编号", "client": "委托方", "sample": "样品名称",
+                        "version": "样品版本", "authorization": "授权记录编号", "scope": "授权检测范围"}
+            for field, label in required.items():
+                value = form.get(field, "").strip()
+                if not value:
+                    raise ValueError(f"请填写{label}")
             project = projects.create(
                 registry, project=form.get("project"), client=form.get("client"), sample=form.get("sample"),
                 sample_version=form.get("version"), authorization=form.get("authorization"),
                 requested=form.getlist("capability"), analyst=actor, reviewer=reviewer, approver=approver,
-                standard_copies=app.config["STANDARD_COPIES"],
+                standard_copies=app.config["STANDARD_COPIES"], authorization_scope=form["scope"].strip(),
             )
         except sqlite3.IntegrityError:
             return render_template("create.html", capabilities=capabilities, people=people,
@@ -236,14 +258,20 @@ def create_app(config=None):
             return render_template("create.html", capabilities=capabilities, people=people, message=str(exc)), 400
         return redirect(url_for("project_detail", project=project), code=303)
 
-    def render_project_page(project, role, message=None, status=200):
+    def render_project_page(project, role, message=None, status=200, *, planned_cases=None):
         try:
             record = projects.snapshot(project, g.user["username"])
         except ValueError:
             abort(503)
         latest = {entry["case_id"]: entry for entry in record["decisions"]}
+        pending = record["review_pending"]
+        step = {"REQUESTED": 2, "CONTRACT_REVIEWED": 2, "REVIEWED": 5, "APPROVED": 5}.get(record["state"])
+        if step is None:
+            step = 5 if pending else 4 if record["evidence"] else 3
         return render_template("project.html", record=record, role=role, message=message, latest=latest,
-                               verdicts=DECISIONS, execution_states=OBSERVATIONS), status
+                               verdicts=DECISIONS, execution_states=OBSERVATIONS, pending=pending, step=step,
+                               suggested_cases=_suggested_cases(record["contract"]) if planned_cases is None
+                               else planned_cases), status
 
     @app.get("/projects/<project>")
     def project_detail(project):
@@ -257,20 +285,26 @@ def create_app(config=None):
         form = request.form
         actor = g.user["username"]
         reason = form.get("reason")
+        planned_cases = None
         try:
             if operation == "contract-review":
                 projects.review_contract(project, actor, reason)
             elif operation == "plan":
-                cases = [{"id": identifier, "capability_id": capability, "procedure": procedure}
-                         for identifier, capability, procedure in zip(form.getlist("case"),
-                             form.getlist("capability"), form.getlist("procedure"), strict=True)]
-                projects.freeze_plan(project, actor, cases)
+                identifiers, capabilities, procedures = (
+                    form.getlist(name) for name in ("case", "capability", "procedure")
+                )
+                if len({len(identifiers), len(capabilities), len(procedures)}) != 1:
+                    raise ValueError("方案表单缺少字段，请重新确认方案。")
+                planned_cases = [{"id": identifier, "capability_id": capability, "procedure": procedure}
+                                 for identifier, capability, procedure in zip(identifiers, capabilities, procedures)]
+                projects.freeze_plan(project, actor, planned_cases)
             elif operation == "evidence":
                 uploaded = request.files.get("record")
                 if not uploaded:
                     raise ValueError("选择需要归档的原始记录文件")
                 projects.add_evidence(project, actor, form.get("case"), content=uploaded.read(MAX_BYTES + 1),
-                                      source=form.get("source"), observation=form.get("observation"))
+                                      source=form.get("source", "").strip() or uploaded.filename,
+                                      observation=form.get("observation"))
             elif operation == "decision":
                 projects.decide(project, actor, form.get("case"), evidence_id=form.get("evidence_id"),
                                 verdict=form.get("verdict"), rationale=reason)
@@ -279,15 +313,18 @@ def create_app(config=None):
                 if not uploaded:
                     raise ValueError("请选择执行原件 ZIP")
                 projects.attach_run(project, actor, [(form.get("case"), form.get("observation_id"))],
-                                    upload=uploaded.stream)
+                                    upload=uploaded.stream, select_observation=True)
+            elif operation == "submit-review":
+                projects.submit_review(project, actor)
             elif operation == "review":
                 if form.get("decision") not in ("accept", "return"):
                     raise ValueError("请选择通过或退回")
-                projects.review(project, actor, rationale=reason, accept=form["decision"] == "accept")
+                projects.review(project, actor, rationale=reason, accept=form["decision"] == "accept",
+                                require_submission=True)
             elif operation == "approve":
                 projects.approve(project, actor, reason)
         except ValueError as exc:
-            return render_project_page(project, role, str(exc), 400)
+            return render_project_page(project, role, str(exc), 400, planned_cases=planned_cases or None)
         return redirect(url_for("project_detail", project=project), code=303)
 
     @app.get("/projects/<project>/evidence/<case>/<evidence_id>")

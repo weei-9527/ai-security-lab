@@ -2,11 +2,17 @@
 
 面向中国 CNAS/CMA 第三方检验检测机构的人工智能安全检测工作流。
 
-**0.1.0.dev0 开发预览。v1.0.0 的机构验收正在推进。**
+**v1.0.0-rc.1 发布候选。正式机构验收仍待完成。**
 
 ASL 支持能力包、委托与检测计划、工具结果导入、技术记录、人工判定、复核及 Word 草稿。
 
-## 快速开始
+## 浏览器使用
+
+- 检测、复核和批准人员从 [10 分钟操作手册](docs/PROJECT-WEB.md) 开始。
+- 管理员从 [Docker Compose 部署和初始化](docs/PRIVATE-DEPLOYMENT.md) 开始。
+- 候选验证范围和仍待完成的验收见 [发布候选说明](docs/RELEASE-CANDIDATE.md)。
+
+## 开发和离线演练
 
 Python 3.10+；不需要模型 API、密钥或外部靶场。推荐使用 uv。
 
@@ -124,7 +130,7 @@ asl model-run workspace/sample.json --endpoint http://127.0.0.1:8000/v1/chat/com
 
 ### 中文项目 Web
 
-Web 端支持私有账号、按项目授权及人工检测流程。回环演练、账号设置和部署边界见 [中文检测项目 Web](docs/PROJECT-WEB.md)。
+检测员通过浏览器办理委托、确认方案、归档记录、人工判定并提交复核。复核和批准使用独立账号。日常操作见 [普通检测员 10 分钟手册](docs/PROJECT-WEB.md)。
 
 ### 私有部署与恢复
 

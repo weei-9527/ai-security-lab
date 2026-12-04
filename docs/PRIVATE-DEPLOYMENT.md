@@ -7,18 +7,21 @@
 1. 复制 `deploy/compose.env.example` 到本地 `.env`。按实际机构填写服务 DNS 名称、私有数据目录、配置目录和证书路径。默认端口为 8443。需要局域网访问时选择明确的监听地址，并在机构防火墙限制来源。
 2. 将数据目录权限设为 0700，所有者为 `ASL_UID` 和 `ASL_GID`。目录初始化会生成项目库、账号库和随机会话密钥。配置目录由管理员维护，容器只读挂载到 `/etc/asl`。将已确认的能力库和所需的受控副本存放在该目录。
 3. 提供客户端信任的机构 TLS 证书链与匹配私钥。文件须可由专用代理用户 `ASL_TLS_UID` 读取。私钥不随仓库或应用镜像分发。容器通过只读文件访问证书。
-4. 在仓库根目录执行下列命令。HTTPS 入口只在应用通过健康检查后启动。
+4. 在候选版本的仓库根目录运行一次启动命令。Compose 会初始化数据库和会话密钥，并在应用通过健康检查后启动 HTTPS 入口。
 
 ```bash
-docker compose config --quiet
 docker compose up -d --build --wait
-docker compose ps
+```
+
+首次启动后，管理员从交互终端创建三个独立账号。命令会提示设置密码，不把密码写入命令或配置文件。也可用 `docker compose ps` 查看服务状态。
+
+```bash
 docker compose exec web asl web-account --db /var/lib/asl/accounts.sqlite set tester01 --may-create
 docker compose exec web asl web-account --db /var/lib/asl/accounts.sqlite set reviewer01
 docker compose exec web asl web-account --db /var/lib/asl/accounts.sqlite set approver01
 ```
 
-打开 `https://<站点域名>:8443` 后按 [中文检测项目 Web](PROJECT-WEB.md) 操作。私有配置可用 `ASL_STANDARD_COPIES_FILE` 和 `ASL_REPORT_PROFILE_FILE` 指向容器内的只读 JSON 文件。检查服务可用性时使用 `/healthz`，响应只反映两个数据库是否可读取。代理为唯一允许的前置代理，应用端口不发布到宿主机。
+将站点地址 `https://<站点域名>:8443` 和 [检测员 10 分钟手册](PROJECT-WEB.md) 发给参与人员。正式能力登记由管理员设置 `ASL_REGISTRY_FILE`。受控标准副本映射和 Word 模板参数可用 `ASL_STANDARD_COPIES_FILE` 和 `ASL_REPORT_PROFILE_FILE` 指向容器内只读配置。默认演示能力有方法和范围阻塞，供验收中文提示。演练成功路径时使用机构批准的演练能力，或在隔离的合成测试环境使用 CI 样例。健康接口 `/healthz` 检查两个数据库是否可读，应用端口由内部网络承载。
 
 Python 和 Caddy 基础镜像由 Docker Hub 官方镜像的清单摘要固定。代理补丁版本固定在 `deploy/Dockerfile.proxy`，来源为 Alpine v3.24 官方软件包库。Python 运行依赖固定在 `deploy/requirements.txt`，由 PyPI 提供。构建阶段使用固定版本的 setuptools。CI 的容器测试覆盖 HTTPS、会话 Cookie、非 root 运行、应用网络隔离和新数据目录恢复。机构生产安装仍需验收实际网络策略、证书、身份管理和恢复时间。
 

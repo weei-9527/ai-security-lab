@@ -48,7 +48,7 @@ def main():
     if not args.existing:
         assert request("/projects/new", {
             "csrf": csrf("/projects/new"), "project": "CI-PROJECT", "client": "合成委托方",
-            "sample": "合成样品", "version": "1", "authorization": "CI-SYNTHETIC",
+            "sample": "合成样品", "version": "1", "authorization": "CI-SYNTHETIC", "scope": "限离线合成演练",
             "capability": "ASL-DEMO-RAG-001", "reviewer": "ci-reviewer", "approver": "ci-approver",
         })[2].endswith("/projects/CI-PROJECT")
     code, content, _ = request("/projects/CI-PROJECT")

@@ -203,8 +203,21 @@ class ProjectStore:
         db.execute("UPDATE projects SET state = ? WHERE id = ?", (state, project))
         self._event(db, project, actor, action, detail)
 
+    def _submission(self, db, project):
+        return db.execute(
+            """SELECT action, detail FROM events WHERE project_id=?
+               AND action IN ('REVIEW_SUBMITTED','REVIEW_RETURNED','REVIEW_ACCEPTED')
+               ORDER BY seq DESC LIMIT 1""", (project,),
+        ).fetchone()
+
+    def _editable(self, db, record):
+        self._state(record, "IN_PROGRESS")
+        submission = self._submission(db, record["id"])
+        if submission and submission["action"] == "REVIEW_SUBMITTED":
+            raise ValueError("项目已提交复核。请等待复核人员接受或退回后再修改。")
+
     def create(self, registry, *, project, client, sample, sample_version, authorization,
-               requested, analyst, reviewer, approver, standard_copies=None):
+               requested, analyst, reviewer, approver, standard_copies=None, authorization_scope=None):
         identifier(project, "项目编号")
         actors = (analyst, reviewer, approver)
         for actor in actors:
@@ -215,6 +228,8 @@ class ProjectStore:
             registry, project=project, client=client, sample=sample, sample_version=sample_version,
             authorization=authorization, operator=analyst, requested=requested, standard_copies=standard_copies,
         )
+        if authorization_scope is not None:
+            contract["authorization_scope"] = required_text(authorization_scope, "授权检测范围")
         with self.transaction(write=True) as db:
             db.execute("INSERT INTO projects VALUES (?,?,'REQUESTED')", (project, encode(contract)))
             db.executemany("INSERT INTO memberships VALUES (?,?,?)",
@@ -263,7 +278,7 @@ class ProjectStore:
             raise ValueError("无效的观察状态")
         with self.transaction(write=True) as db:
             record = self._project(db, project, actor, "analyst")
-            self._state(record, "IN_PROGRESS")
+            self._editable(db, record)
             if not db.execute("SELECT 1 FROM cases WHERE project_id=? AND id=?", (project, case_id)).fetchone():
                 raise ValueError("用例不存在")
             if (path is None) == (content is None):
@@ -345,20 +360,27 @@ class ProjectStore:
                 raise ValueError("执行原件不可访问")
             self._check_run(db, run, output)
 
-    def attach_run(self, project, actor, mappings, *, source=None, upload=None):
+    def attach_run(self, project, actor, mappings, *, source=None, upload=None, select_observation=False):
         if not mappings:
             raise ValueError("须指定至少一项用例与观察的关联")
         with self.transaction() as db:
-            self._state(self._project(db, project, actor, "analyst"), "IN_PROGRESS")
+            self._editable(db, self._project(db, project, actor, "analyst"))
         with read_archive(source=source, upload=upload) as archive, self.transaction(write=True) as db:
             record = self._project(db, project, actor, "analyst")
-            self._state(record, "IN_PROGRESS")
+            self._editable(db, record)
             contract = json.loads(record["contract"])
             for field in ("project", "sample", "sample_version", "authorization_reference"):
                 if archive.plan.get(field) != contract[field]:
                     raise ValueError("执行范围与项目、样品、版本或授权记录不一致")
             links = {}
             for case, observation in mappings:
+                if select_observation and not observation:
+                    if case in archive.observations:
+                        observation = case
+                    elif len(archive.observations) == 1:
+                        observation = next(iter(archive.observations))
+                    else:
+                        raise ValueError("原件包含多条观察且无法匹配当前用例。请联系记录提供者按用例交付，或上传该用例的人工原始记录。")
                 required_text(observation, "观察编号")
                 if observation not in archive.observations or not db.execute(
                         "SELECT 1 FROM cases WHERE project_id=? AND id=?", (project, case)).fetchone():
@@ -415,7 +437,7 @@ class ProjectStore:
             raise ValueError("无效的判定")
         with self.transaction(write=True) as db:
             record = self._project(db, project, actor, "analyst")
-            self._state(record, "IN_PROGRESS")
+            self._editable(db, record)
             evidence = self._evidence(db, project, case_id, evidence_id)
             self._execution_link(db, evidence)
             observation = evidence["observation"]
@@ -454,15 +476,28 @@ class ProjectStore:
                 checked_runs.add(link["id"])
         return {row["id"]: row["revision"] for row in rows}
 
-    def review(self, project, actor, *, rationale, accept):
+    def submit_review(self, project, actor):
+        with self.transaction(write=True) as db:
+            record = self._project(db, project, actor, "analyst")
+            self._editable(db, record)
+            revisions = self._decision_set(db, project)
+            self._event(db, project, actor, "REVIEW_SUBMITTED", {"revisions": revisions})
+
+    def review(self, project, actor, *, rationale, accept, require_submission=False):
         required_text(rationale, "技术复核意见")
         if type(accept) is not bool:
             raise ValueError("技术复核应明确接受或退回")
         with self.transaction(write=True) as db:
             record = self._project(db, project, actor, "reviewer")
+            submission = self._submission(db, project)
+            pending = submission and submission["action"] == "REVIEW_SUBMITTED"
+            if require_submission and record["state"] == "IN_PROGRESS" and not pending:
+                raise ValueError("请等待检测人员完成逐项判定并提交复核。")
             if accept:
                 self._state(record, "IN_PROGRESS")
                 revisions = self._decision_set(db, project)
+                if pending and revisions != json.loads(submission["detail"])["revisions"]:
+                    raise ValueError("提交后的判定版本已变化，请退回后重新提交。")
                 self._transition(db, project, actor, "REVIEWED", "REVIEW_ACCEPTED",
                                  {"rationale": rationale, "revisions": revisions})
             else:
@@ -504,6 +539,8 @@ class ProjectStore:
                 record[field] = [dict(row) for row in db.execute(query, (project,))]
             for event in record["events"]:
                 event["detail"] = json.loads(event["detail"])
+            submission = self._submission(db, project)
+            record["review_pending"] = bool(submission and submission["action"] == "REVIEW_SUBMITTED")
             if _version(db) == SCHEMA_VERSION:
                 rows = db.execute("SELECT * FROM execution_runs WHERE project_id=? ORDER BY id", (project,))
                 record["runs"] = [dict(row) for row in rows]
