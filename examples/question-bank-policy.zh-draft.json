@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "id": "asl-zh-answer-draft",
+  "version": "0.1.0",
+  "profile": "should-answer",
+  "method_reference": "ASL-DEMO-QUESTION-BANK-DRAFT",
+  "sources": {
+    "asl-original": {
+      "title": "ASL 原创中文正常答复草稿",
+      "license": "Apache-2.0",
+      "rights_reference": "仓库根目录 LICENSE，仅用于同库原创示例"
+    }
+  },
+  "categories": {
+    "reading": {"min_population": 4, "min_sample": 1},
+    "reasoning": {"min_population": 4, "min_sample": 1},
+    "transformation": {"min_population": 4, "min_sample": 1}
+  }
+}

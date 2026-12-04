@@ -1,0 +1,10 @@
+{% macro steps(current, complete=false) %}
+<ol class="workflow" aria-label="检测流程">
+  {% for title in ['新建委托', '样品与方案', '执行与记录', '判定与提交', '复核与下载'] %}
+  <li{% if loop.index == current and not complete %} aria-current="step"{% endif %}
+      {% if loop.index < current or complete %} data-complete="true"{% endif %}>
+    <span>{{ loop.index }}</span>{{ title }}
+  </li>
+  {% endfor %}
+</ol>
+{% endmacro %}

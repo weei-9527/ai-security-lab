@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head">
+  <h1>检测项目</h1>
+  {% if can_create %}<a class="button" href="{{ url_for('create_project') }}">新建委托</a>{% endif %}
+</div>
+<section class="panel">
+  {% if projects %}
+    <ul class="project-list">
+    {% for project in projects %}
+      <li>
+        <a href="{{ url_for('project_detail', project=project.id) }}">{{ project.id }}</a>
+        <span>{{ roles[project.role] }}</span>
+        <span class="status">{{ states[project.state] }}</span>
+      </li>
+    {% endfor %}
+    </ul>
+  {% else %}
+    <p>当前账号尚未加入检测项目。</p>
+  {% endif %}
+</section>
+{% endblock %}

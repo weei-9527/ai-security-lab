@@ -22,7 +22,11 @@ def now():
 
 
 def digest(path: Path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    sha = hashlib.sha256()
+    with path.open('rb') as stream:
+        for chunk in iter(lambda: stream.read(512 * 1024), b''):
+            sha.update(chunk)
+    return sha.hexdigest()
 
 
 def write_json(path: Path, obj):
@@ -108,6 +112,9 @@ def verify(root: Path):
         mode = (manifest.get('schema_version'), manifest.get('mode'))
         if mode == (2, 'IMPORT'):
             expected.add('raw-output.bin')
+        elif mode == (3, 'LOCAL_MODEL'):
+            expected.remove('observations.json')
+            expected.update({'observations.jsonl','labels-template.jsonl','sample.json'})
         elif mode != (1, 'DEMO'):
             return False
         return (set(manifest['files']) == expected

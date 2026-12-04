@@ -1,0 +1,12 @@
+{
+	admin off
+	auto_https off
+	servers {
+		protocols h1 h2
+	}
+}
+
+https://{$ASL_SITE_HOST}:8443 {
+	tls /run/secrets/asl_tls_cert /run/secrets/asl_tls_key
+	reverse_proxy web:8000
+}

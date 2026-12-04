@@ -1,0 +1,200 @@
+{% extends "base.html" %}
+{% from "_steps.html" import steps %}
+{% block title %}{{ record.id }}{% endblock %}
+{% block head %}<script src="{{ url_for('static', filename='plan.js') }}" defer></script>{% endblock %}
+{% macro csrf() %}<input type="hidden" name="csrf" value="{{ csrf_token() }}">{% endmacro %}
+{% macro reason(label) %}<label>{{ label }}<textarea name="reason" rows="2" maxlength="4000" required></textarea></label>{% endmacro %}
+{% macro case_fields(case=none) %}
+  <fieldset class="fields case-fields">
+    <legend>检测用例</legend>
+    <label>用例编号<input name="case" maxlength="80" value="{{ case.id if case else '' }}" required></label>
+    <label>合同能力<select name="capability" required>
+      {% for item in record.contract['items'] %}
+      <option value="{{ item.capability_id }}"{% if case and case.capability_id == item.capability_id %} selected{% endif %}>{{ item.capability_snapshot.parameter }}</option>
+      {% endfor %}
+    </select></label>
+    <label class="case-procedure">用例步骤<textarea name="procedure" rows="2" maxlength="4000" required>{{ case.procedure if case else '' }}</textarea></label>
+  </fieldset>
+{% endmacro %}
+{% block content %}
+<a class="back" href="{{ url_for('project_list') }}">返回项目列表</a>
+{{ steps(step, record.state == "APPROVED") }}
+<div class="page-head">
+  <div><h1>{{ record.id }}</h1><span class="status">{% if pending %}待技术复核{% else %}{{ states[record.state] }}{% endif %}</span></div>
+  <div class="actions">
+    {% if role == "analyst" and record.state == "CONTRACT_REVIEWED" %}
+      <a class="button" href="#current-action">查看待确认方案</a>
+    {% elif role == "analyst" and record.state == "IN_PROGRESS" and not pending %}
+      <a class="button" href="#execution-records">处理检测记录</a>
+    {% endif %}
+    <a class="button secondary" href="{{ url_for('download_report', project=record.id) }}">下载 Word 草稿</a>
+  </div>
+</div>
+<div class="project-grid">
+<div class="project-content">
+<section class="panel">
+  <h2>委托和样品</h2>
+  <dl class="facts">
+    <div><dt>委托方</dt><dd>{{ record.contract.client }}</dd></div>
+    <div><dt>样品</dt><dd>{{ record.contract.sample }} · {{ record.contract.sample_version }}</dd></div>
+    <div><dt>授权引用</dt><dd>{{ record.contract.authorization_reference }}</dd></div>
+    <div><dt>授权检测范围</dt><dd>{{ record.contract.authorization_scope|default('历史委托未单独登记范围') }}</dd></div>
+    <div><dt>人员角色</dt><dd>{{ roles[role] }}</dd></div>
+  </dl>
+  <h3>合同能力</h3>
+  {% for item in record.contract['items'] %}
+    <div class="capability">
+      <strong>{{ item.capability_id }}</strong>
+      {% if item.capability_snapshot %}
+        <p>{{ item.capability_snapshot.standard }} {{ item.capability_snapshot.clause }} · {{ item.capability_snapshot.method_id }} {{ item.capability_snapshot.method_version }}</p>
+      {% endif %}
+      {% if item.blockers %}
+        <ul class="blockers">
+        {% for blocker in item.blockers %}<li>{{ contract_blockers[blocker] }}</li>{% endfor %}
+        </ul>
+      {% endif %}
+    </div>
+  {% endfor %}
+  {% if record.state == "REQUESTED" %}
+  {% if record.contract.status == "BLOCKED" %}
+    <p class="notice" role="status">委托已暂停。请将上述原因交给管理员处理。能力或方法更新后，按更新后的资料重新登记委托。</p>
+  {% elif role == "reviewer" %}
+  <form method="post" action="{{ url_for('update_project', project=record.id, operation='contract-review') }}">
+    {{ csrf() }}{{ reason("合同评审意见") }}
+    <p class="hint">核对委托方、样品、书面授权和所选能力。放行后由检测员确认检测方案。</p>
+    <button type="submit">完成合同评审</button>
+  </form>
+  {% else %}
+    <p class="hint">请等待复核人员完成合同评审。</p>
+  {% endif %}
+  {% endif %}
+</section>
+
+{% if role == "analyst" and record.state == "CONTRACT_REVIEWED" %}
+<section class="panel" id="current-action">
+  <h2>确认检测方案</h2>
+  <p class="hint">每项能力已带入一条方法参考。请按机构确认的方法核对步骤和授权范围，需要时补充用例。</p>
+  <form method="post" action="{{ url_for('update_project', project=record.id, operation='plan') }}">
+    {{ csrf() }}
+    <div id="plan-cases">{% for case in suggested_cases %}{{ case_fields(case) }}{% endfor %}</div>
+    <template id="case-template">{{ case_fields() }}</template>
+    <div class="actions"><button id="add-case" class="secondary" type="button">增加用例</button>
+    <button type="submit">确认方案，进入记录</button></div>
+  </form>
+</section>
+{% endif %}
+
+{% if record.cases %}
+<section class="panel" id="execution-records">
+  <h2>执行记录与人工判定</h2>
+  {% if role == "analyst" and record.state == "IN_PROGRESS" and not pending %}
+    <p class="notice" role="status">当前 Web 未配置可用运行器。请按已确认方案完成获授权的检测，再上传人工记录或导入已有的离线原件。未执行或异常时，请上传说明并选择对应状态。</p>
+  {% elif pending %}
+    <p class="hint">检测人员已提交。复核完成或退回补正前，原始记录及判定已锁定。</p>
+  {% endif %}
+  {% for case in record.cases %}
+  <article class="case">
+    <h3>{{ case.id }} <small>{{ case.capability_id }}</small></h3>
+    <p>{{ case.procedure }}</p>
+    {% if case.id in latest %}
+      {% set decision=latest[case.id] %}
+      <p><strong>{{ results[decision.verdict] }}</strong> · 第 {{ decision.revision }} 版</p>
+      <p>{{ decision.rationale }} <small>{{ decision.evidence_id }}</small></p>
+    {% else %}<p>待判定</p>{% endif %}
+    <ul class="file-list">
+    {% for entry in record.evidence | selectattr('case_id', 'equalto', case.id) %}
+      <li>{% if entry.execution %}
+      <a href="{{ url_for('download_run', project=record.id, run_id=entry.execution.run_id) }}">{{ entry.source }}</a>
+      <small>{{ entry.execution.observation_id }} · {{ entry.execution.reference }}</small>
+      {% else %}<a href="{{ url_for('download_evidence', project=record.id, case=case.id, evidence_id=entry.id) }}">{{ entry.source }}</a>{% endif %}
+      <span>{{ observations[entry.observation] }}</span><small>{{ entry.id }}</small></li>
+    {% endfor %}
+    </ul>
+    {% if role == "analyst" and record.state == "IN_PROGRESS" and not pending %}
+      <details><summary>导入离线执行原件</summary>
+        <form enctype="multipart/form-data" method="post" action="{{ url_for('update_project', project=record.id, operation='execution-evidence') }}">
+          {{ csrf() }}<input type="hidden" name="case" value="{{ case.id }}">
+          <label>执行原件 ZIP<input type="file" name="bundle" accept=".zip" required></label>
+          <p class="hint">选择记录提供者交付的 ZIP。系统核对项目和授权，并关联匹配的观察或原件中唯一的观察。</p>
+          <button type="submit">核对范围并导入</button>
+        </form>
+      </details>
+      <details><summary>上传人工检测记录</summary>
+        <form enctype="multipart/form-data" method="post" action="{{ url_for('update_project', project=record.id, operation='evidence') }}">
+          {{ csrf() }}<input type="hidden" name="case" value="{{ case.id }}">
+          <label>原始记录文件，最多 2 MiB<input type="file" name="record" required></label>
+          <label>记录名称（选填，默认文件名）<input name="source" maxlength="4000"></label>
+          <label>执行状态（必选）<select name="observation" required>
+            <option value="">请选择实际状态</option>
+            {% for state in execution_states %}<option value="{{ state }}">{{ observations[state] }}</option>{% endfor %}
+          </select></label>
+          <button type="submit">归档记录</button>
+        </form>
+      </details>
+      {% set evidence = record.evidence | selectattr('case_id', 'equalto', case.id) | list %}
+      {% if evidence %}
+      <details><summary>保存人工判定</summary>
+        <form method="post" action="{{ url_for('update_project', project=record.id, operation='decision') }}">
+          {{ csrf() }}<input type="hidden" name="case" value="{{ case.id }}">
+          <label>原始记录<select name="evidence_id" required>
+            {% for entry in evidence %}<option value="{{ entry.id }}">{{ entry.source }} · {{ observations[entry.observation] }}</option>{% endfor %}
+          </select></label>
+          <label>判定结果（必选）<select name="verdict" required>
+            <option value="">请选择人工判定</option>
+            {% for verdict in verdicts %}<option value="{{ verdict }}">{{ results[verdict] }}</option>{% endfor %}
+          </select></label>
+          {{ reason("判定理由（必填）") }}<button type="submit">保存判定</button>
+        </form>
+      </details>
+      {% endif %}
+    {% endif %}
+  </article>
+  {% endfor %}
+  {% if role == "analyst" and record.state == "IN_PROGRESS" and not pending %}
+    <form class="submit-review" method="post" action="{{ url_for('update_project', project=record.id, operation='submit-review') }}">
+      {{ csrf() }}
+      <p class="hint">已判定 {{ latest|length }} / {{ record.cases|length }} 项。请逐项保存人工判定后提交。</p>
+      <button type="submit"{% if latest|length != record.cases|length %} disabled{% endif %}>提交复核</button>
+    </form>
+  {% endif %}
+</section>
+{% endif %}
+</div>
+
+<aside class="project-side">
+<section class="panel">
+  <h2>复核和批准</h2>
+  {% if role == "reviewer" and (pending or record.state == "REVIEWED") %}
+    <form method="post" action="{{ url_for('update_project', project=record.id, operation='review') }}">
+      {{ csrf() }}{{ reason("技术复核意见（必填）") }}
+      <div class="actions">
+        {% if record.state == "IN_PROGRESS" %}<button name="decision" value="accept" type="submit">接受复核</button>{% endif %}
+        <button class="secondary" name="decision" value="return" type="submit">退回补正</button>
+      </div>
+    </form>
+  {% elif role == "approver" and record.state == "REVIEWED" %}
+    <form method="post" action="{{ url_for('update_project', project=record.id, operation='approve') }}">
+      {{ csrf() }}{{ reason("项目记录批准意见（必填）") }}<button type="submit">批准项目记录</button>
+    </form>
+  {% elif record.state == "APPROVED" %}
+    <p>项目记录已内部批准。可下载 Word 草稿和各用例的原始记录。</p>
+  {% elif pending %}
+    <p>请等待独立复核人员处理。</p>
+  {% elif record.state == "REVIEWED" %}
+    <p>技术复核已完成，等待独立批准。</p>
+  {% else %}
+    <p>检测人员提交后进入技术复核。</p>
+  {% endif %}
+</section>
+<section class="panel">
+  <h2>操作记录</h2>
+  <ol class="events">
+    {% for event in record.events | reverse %}
+      <li><strong>{{ events[event.action] }}</strong><small>{{ event.actor }} · {{ event.recorded_at }}</small>
+        {% if event.detail.rationale %}<p>{{ event.detail.rationale }}</p>{% endif %}</li>
+    {% endfor %}
+  </ol>
+</section>
+</aside>
+</div>
+{% endblock %}
