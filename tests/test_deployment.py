@@ -114,3 +114,93 @@ def test_readiness_has_no_authentication_or_data_but_requires_both_databases(dep
         (deployment / ACCOUNTS).chmod(0o644)
         unavailable = client.get("/healthz", base_url="https://localhost")
         assert unavailable.status_code == 503 and unavailable.data == b"unavailable\n"
+
+
+@pytest.fixture
+def signer(tmp_path):
+    import shutil
+    import subprocess
+
+    openssl = shutil.which("openssl")
+    if not openssl:
+        pytest.skip("OpenSSL required for independent signing tests")
+    private, public = tmp_path / "signing-private.pem", tmp_path / "trusted.pem"
+    subprocess.run([openssl, "genpkey", "-algorithm", "ED25519", "-out", str(private)], check=True)
+    subprocess.run([openssl, "pkey", "-in", str(private), "-pubout", "-out", str(public)], check=True)
+
+    def sign(message, signature):
+        subprocess.run([openssl, "pkeyutl", "-sign", "-rawin", "-inkey", str(private),
+                        "-in", str(message), "-out", str(signature)], check=True)
+
+    return public, sign
+
+
+def test_signed_cli_restore_checks_receipt_and_new_destination(deployment, tmp_path, signer, capsys):
+    from asl.deployment import main
+
+    public, sign = signer
+    source = tmp_path / "archive.zip"
+    digest = backup(deployment, source)
+    receipt = tmp_path / "archive.receipt"
+    assert main(["receipt", "--sha256", digest, "--out", str(receipt)]) == 0
+    assert receipt.read_bytes() == f"ASL-DEPLOYMENT-BACKUP v1\nsha256={digest}\n".encode()
+    assert receipt.stat().st_mode & 0o777 == 0o600
+    signature = tmp_path / "archive.sig"
+    sign(receipt, signature)
+
+    recovered = tmp_path / "recovered"
+    assert main(["restore", str(source), str(recovered), "--sha256", digest,
+                 "--signature", str(signature), "--public-key", str(public)]) == 0
+    assert capsys.readouterr().out.strip().startswith("verified_key=sha256:")
+    assert ProjectStore(recovered / PROJECTS).snapshot("BACKUP-DEMO", "alice") == (
+        ProjectStore(deployment / PROJECTS).snapshot("BACKUP-DEMO", "alice")
+    )
+
+
+@pytest.mark.parametrize("failure,message", [
+    ("only_key", "同时提供"),
+    ("wrong_digest", "签名校验失败"),
+    ("tampered_signature", "签名校验失败"),
+    ("wrong_key", "签名校验失败"),
+    ("short_signature", "签名长度"),
+    ("invalid_key", "须为 Ed25519"),
+])
+def test_signed_restore_rejects_untrusted_receipt_before_publish(deployment, tmp_path, signer, failure, message):
+    from asl.archive_receipt import receipt_bytes
+
+    public, sign = signer
+    source = tmp_path / "archive.zip"
+    digest = backup(deployment, source)
+    receipt, signature = tmp_path / "archive.receipt", tmp_path / "archive.sig"
+    receipt.write_bytes(receipt_bytes(digest))
+    sign(receipt, signature)
+
+    if failure == "only_key":
+        signature = None
+    elif failure == "wrong_digest":
+        digest = "0" * 64
+    elif failure == "tampered_signature":
+        raw = signature.read_bytes()
+        signature.write_bytes(raw[:-1] + bytes([raw[-1] ^ 1]))
+    elif failure == "wrong_key":
+        import subprocess
+        other_private = tmp_path / "other-private.pem"
+        subprocess.run(["openssl", "genpkey", "-algorithm", "ED25519", "-out", str(other_private)], check=True)
+        subprocess.run(["openssl", "pkey", "-in", str(other_private), "-pubout", "-out", str(public)], check=True)
+    elif failure == "short_signature":
+        signature.write_bytes(signature.read_bytes()[:-1])
+    elif failure == "invalid_key":
+        public.write_bytes(b"-----BEGIN PUBLIC KEY-----\nYQ==\n-----END PUBLIC KEY-----\n")
+
+    target = tmp_path / "rejected"
+    with pytest.raises(ValueError, match=message):
+        restore(source, target, digest, signature=signature, public_key=public)
+    assert not target.exists()
+
+
+def test_receipt_rejects_invalid_digest_without_creating_file(tmp_path):
+    from asl.deployment import main
+
+    receipt = tmp_path / "archive.receipt"
+    assert main(["receipt", "--sha256", "wrong", "--out", str(receipt)]) == 2
+    assert not receipt.exists()

@@ -15,6 +15,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 from zipfile import ZIP_STORED, BadZipFile, ZipFile
 
+from .archive_receipt import receipt_bytes, verify_receipt
 from .core import now
 from .projects import ProjectStore, initialize
 from .web_auth import AuthStore
@@ -157,7 +158,10 @@ def _unpack(archive_path, directory, expected_digest):
     _verify_accounts(directory / ACCOUNTS, archive=True)
 
 
-def restore(archive, directory, expected_digest):
+def restore(archive, directory, expected_digest, *, signature=None, public_key=None):
+    if (signature is None) != (public_key is None):
+        raise ValueError("恢复验签须同时提供签名和独立登记的可信公钥")
+    key_id = verify_receipt(expected_digest, signature, public_key) if signature is not None else None
     _private_file(archive)
     if os.path.lexists(directory):
         raise FileExistsError("恢复目标必须为新目录")
@@ -184,6 +188,7 @@ def restore(archive, directory, expected_digest):
                 path.unlink()
             directory.rmdir()
             raise
+    return key_id
 
 
 def main(argv=None):
@@ -194,18 +199,30 @@ def main(argv=None):
     save = commands.add_parser("backup")
     save.add_argument("directory", type=Path)
     save.add_argument("output", type=Path)
+    receipt = commands.add_parser("receipt")
+    receipt.add_argument("--sha256", required=True)
+    receipt.add_argument("--out", type=Path, required=True)
     recover = commands.add_parser("restore")
     recover.add_argument("archive", type=Path)
     recover.add_argument("directory", type=Path)
     recover.add_argument("--sha256", required=True)
+    recover.add_argument("--signature", type=Path)
+    recover.add_argument("--public-key", type=Path)
     args = parser.parse_args(argv)
     try:
         if args.command == "init":
             initialize_storage(args.directory)
         elif args.command == "backup":
             print(backup(args.directory, args.output))
+        elif args.command == "receipt":
+            receipt = receipt_bytes(args.sha256)
+            with _new_file(args.out) as stream:
+                stream.write(receipt)
         else:
-            restore(args.archive, args.directory, args.sha256)
+            key_id = restore(args.archive, args.directory, args.sha256,
+                             signature=args.signature, public_key=args.public_key)
+            if key_id is not None:
+                print(f"verified_key={key_id}")
     except (ValueError, OSError, BadZipFile, sqlite3.DatabaseError) as exc:
         print(f"部署记录处理失败：{exc}", file=sys.stderr)
         return 2
