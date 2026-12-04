@@ -87,7 +87,28 @@ docker compose stop proxy web
 asl_backup_sha=$(docker compose run --rm --no-deps -T -v "$asl_smoke_root/backups:/backups" web \
   python -m asl.deployment backup /var/lib/asl /backups/deployment.zip)
 docker compose run --rm --no-deps -T -v "$asl_smoke_root/backups:/backups" web \
-  python -m asl.deployment restore /backups/deployment.zip /backups/restored --sha256 "$asl_backup_sha"
+  python -m asl.deployment receipt --sha256 "$asl_backup_sha" --out /backups/deployment.receipt
+openssl genpkey -algorithm ED25519 -out "$asl_smoke_root/archive-signing-private.pem"
+openssl pkey -in "$asl_smoke_root/archive-signing-private.pem" -pubout -out "$asl_smoke_root/backups/archive-trust.pem"
+openssl pkeyutl -sign -rawin -inkey "$asl_smoke_root/archive-signing-private.pem" \
+  -in "$asl_smoke_root/backups/deployment.receipt" -out "$asl_smoke_root/backups/deployment.sig"
+python3 - "$asl_smoke_root/backups" <<'PY_SIG'
+from pathlib import Path
+import sys
+directory = Path(sys.argv[1])
+signature = (directory / "deployment.sig").read_bytes()
+(directory / "tampered.sig").write_bytes(signature[:-1] + bytes([signature[-1] ^ 1]))
+PY_SIG
+if docker compose run --rm --no-deps -T -v "$asl_smoke_root/backups:/backups" web \
+  python -m asl.deployment restore /backups/deployment.zip /backups/rejected --sha256 "$asl_backup_sha" \
+  --signature /backups/tampered.sig --public-key /backups/archive-trust.pem; then
+  printf '%s\n' '替换签名后恢复应失败' >&2
+  exit 1
+fi
+test ! -e "$asl_smoke_root/backups/rejected"
+docker compose run --rm --no-deps -T -v "$asl_smoke_root/backups:/backups" web \
+  python -m asl.deployment restore /backups/deployment.zip /backups/restored --sha256 "$asl_backup_sha" \
+  --signature /backups/deployment.sig --public-key /backups/archive-trust.pem
 test "$(sha256sum "$asl_smoke_root/backups/deployment.zip" | cut -d ' ' -f 1)" = "$asl_backup_sha"
 
 export ASL_DATA_DIR="$asl_smoke_root/backups/restored"

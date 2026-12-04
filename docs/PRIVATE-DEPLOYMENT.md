@@ -51,4 +51,27 @@ docker compose run --rm --no-deps -T -v /srv/asl/backup:/backups web \
 
 机构负责指定不同记录类型的保存期限、保护状态、归档及处置审批。部署工具保存、校验和恢复归档。处置动作由获授权的机构人员实施并登记，客户证据应结合本地存储、NAS 快照和独立备份保全。
 
-摘要用于核对登记的文件字节。可由独立保管员在另一台设备上对摘要清单作 Ed25519 签名，将签名、摘要、公钥和密钥版本记录存入独立的可信存储。正式验收应以机构控制的公钥或可信渠道核查签名，再将摘要交给恢复工具。由同一可写权限控制的档案与摘要可一同修改，因此机构须将完整性锚点与普通业务权限隔离。
+## 独立签名与验签恢复
+
+如机构要求签名归档，使用备份输出的已登记 SHA-256 生成规范回执。回执只包含用途、格式版本和摘要。可交给独立保管员签名。
+
+```bash
+python -m asl.deployment receipt --sha256 已登记的归档摘要 --out archive.receipt
+```
+
+保管员在独立设备上使用机构托管的 Ed25519 私钥。将签名和可信公钥指纹随受控登记保全，保持私钥与部署服务、备份目录及项目账户隔离。
+
+```bash
+openssl pkeyutl -sign -rawin -inkey /机构签名设备/Ed25519私钥.pem \
+  -in archive.receipt -out archive.sig
+```
+
+恢复时从独立可信来源取得 PEM 公钥。恢复工具核对 Ed25519 签名、回执摘要和真实归档，再创建新数据目录。成功输出可用于记录校验公钥的 SHA-256 指纹。
+
+```bash
+docker compose run --rm --no-deps -T -v /srv/asl/backup:/backups web \
+  python -m asl.deployment restore /backups/asl-2026-12-04.zip /backups/restored-2026-12-04 \
+  --sha256 已登记的归档摘要 --signature /backups/archive.sig --public-key /backups/trusted.pem
+```
+
+核验通过表明归档摘要由对应密钥签名。签署人身份、密钥撤销、归档日期及批准状态由机构通过独立可信记录管理。现有摘要恢复接口可用于机构批准的旧档案流程。
