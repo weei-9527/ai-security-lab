@@ -20,7 +20,7 @@ docker compose exec web asl web-account --db /var/lib/asl/accounts.sqlite set ap
 
 打开 `https://<站点域名>:8443` 后按 [中文检测项目 Web](PROJECT-WEB.md) 操作。私有配置可用 `ASL_STANDARD_COPIES_FILE` 和 `ASL_REPORT_PROFILE_FILE` 指向容器内的只读 JSON 文件。检查服务可用性时使用 `/healthz`，响应只反映两个数据库是否可读取。代理为唯一允许的前置代理，应用端口不发布到宿主机。
 
-Python 与 Caddy 镜像由 Docker Hub 官方镜像的清单摘要固定。Python 运行依赖固定在 `deploy/requirements.txt`，由 PyPI 提供。构建阶段使用固定版本的 setuptools。CI 的容器测试覆盖 HTTPS、会话 Cookie、非 root 运行、应用网络隔离和新数据目录恢复。机构生产安装仍需验收实际网络策略、证书、身份管理和恢复时间。
+Python 和 Caddy 基础镜像由 Docker Hub 官方镜像的清单摘要固定。代理补丁版本固定在 `deploy/Dockerfile.proxy`，来源为 Alpine v3.24 官方软件包库。Python 运行依赖固定在 `deploy/requirements.txt`，由 PyPI 提供。构建阶段使用固定版本的 setuptools。CI 的容器测试覆盖 HTTPS、会话 Cookie、非 root 运行、应用网络隔离和新数据目录恢复。机构生产安装仍需验收实际网络策略、证书、身份管理和恢复时间。
 
 ## 完整备份与恢复
 
@@ -45,7 +45,7 @@ docker compose run --rm --no-deps -T -v /srv/asl/backup:/backups web \
 
 在独立恢复环境将 `ASL_DATA_DIR` 指向新目录，验证批准记录、原始证据下载、账号启停和 Word 草稿。通过后再切换生产目录。原目录、原镜像与原配置应依机构保存期保留，供回滚和责任审计。
 
-升级前备份并演练恢复，将新旧镜像分别标记为明确的内部版本。应用升级用新镜像及已验证的数据目录做一次平行验收。若要回滚，在维护窗口恢复上次验证过的镜像标签 `ASL_IMAGE`、数据目录和配置，以 `docker compose up -d --no-build --wait` 启动。记录两次部署间的业务变更，按机构流程补录或保全。
+升级前备份并演练恢复，将新旧镜像分别标记为明确的内部版本。应用升级用新镜像及已验证的数据目录做一次平行验收。若要回滚，在维护窗口恢复上次验证过的应用镜像标签 `ASL_IMAGE`、代理镜像标签 `ASL_PROXY_IMAGE`、数据目录和配置，以 `docker compose up -d --no-build --wait` 启动。记录两次部署间的业务变更，按机构流程补录或保全。
 
 ## 保留和完整性控制
 
