@@ -3,6 +3,10 @@ RUN GOTOOLCHAIN=local CGO_ENABLED=0 xcaddy build v2.11.4 --output /tmp/caddy-pat
     --replace golang.org/x/net=golang.org/x/net@v0.62.0 \
     && go version -m /tmp/caddy-patched \
         | grep -Eq '^[[:space:]]*(dep|=>)[[:space:]]+golang.org/x/net[[:space:]]+v0\.62\.0([[:space:]]|$)'
+RUN asl_go_cache=$(go env GOMODCACHE) \
+    && mkdir -p /tmp/asl-proxy-notices/caddy /tmp/asl-proxy-notices/golang-x-net \
+    && cp "$asl_go_cache/github.com/caddyserver/caddy/v2@v2.11.4/LICENSE" /tmp/asl-proxy-notices/caddy/ \
+    && cp "$asl_go_cache/golang.org/x/net@v0.62.0/LICENSE" /tmp/asl-proxy-notices/golang-x-net/
 
 FROM caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
 RUN apk add --no-cache --upgrade --repository https://dl-cdn.alpinelinux.org/alpine/v3.24/main \
@@ -12,4 +16,5 @@ RUN apk add --no-cache --upgrade --repository https://dl-cdn.alpinelinux.org/alp
     libcrypto3=3.5.10-r0 \
     libssl3=3.5.10-r0
 COPY --from=build /tmp/caddy-patched /usr/bin/caddy
+COPY --from=build /tmp/asl-proxy-notices /usr/share/doc/asl-proxy
 USER 10002:10002

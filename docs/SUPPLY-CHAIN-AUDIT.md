@@ -44,6 +44,6 @@ Python 和 Caddy 镜像的项目许可证与各自镜像内的系统包、原生
 
 代理采用同一官方 Caddy 基础镜像，固定安装 Alpine v3.24 发布的 BusyBox 与 OpenSSL 修复包。Caddy 二进制内置 Go 模块的风险仍由实际镜像扫描和责任人员按使用范围核查。[Alpine 软件包库](https://pkgs.alpinelinux.org/packages?branch=v3.24&repo=main)
 
-应用镜像固定安装 Debian 已修复的 `libzstd1=1.5.7+dfsg-1+deb13u1`。代理使用固定摘要的官方构建镜像重建 Caddy v2.11.4，采用 `golang.org/x/net` v0.62.0。构建检查二进制实际记录的模块版本，再由容器演练复验 HTTPS、恢复和镜像扫描。[Debian 修复记录](https://security-tracker.debian.org/tracker/CVE-2026-124851) · [官方 xcaddy 构建说明](https://github.com/caddyserver/xcaddy#custom-builds)
+应用镜像固定安装 Debian 已修复的 `libzstd1=1.5.7+dfsg-1+deb13u1`。代理使用固定摘要的官方构建镜像重建 Caddy v2.11.4，采用 `golang.org/x/net` v0.62.0。构建检查二进制实际记录的模块版本，并在 `/usr/share/doc/asl-proxy` 保留 Caddy 与该 Go 模块的上游许可文件。容器演练复验 HTTPS、恢复和镜像扫描。[Debian 修复记录](https://security-tracker.debian.org/tracker/CVE-2026-124851) · [官方 xcaddy 构建说明](https://github.com/caddyserver/xcaddy#custom-builds)
 
 机构验收记录至少应保存受测镜像 ID、软件清单、未决问题、影响判断、修复或风险接受依据、许可证审查结果和责任人员签批。重新构建或升级镜像后重新留存审计证据。[Trivy 镜像扫描](https://trivy.dev/docs/latest/target/container_image/) · [发布总验收清单](https://github.com/weei-9527/ai-security-lab/issues/12)
